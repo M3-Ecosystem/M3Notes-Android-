@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "312791889198",
+    "firebase_url": "https://m3notes-9712f-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "m3notes-9712f",
+    "storage_bucket": "m3notes-9712f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:312791889198:android:defc0d0536797e190bb6bf",
+        "android_client_info": {
+          "package_name": "com.m3notes.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "312791889198-f5j07e9gunqf8jjj4als2jf4mibg4l9i.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.m3notes.app",
+            "certificate_hash": "5cac828825f80f26b59221f9b86d310ea805030f"
+          }
+        },
+        {
+          "client_id": "312791889198-9gmo7b7igt11in4nb9ujle7n95o2d60h.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDpQwgOOINjgGCR8NXPMfsDPVwXLPhn67c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "312791889198-9gmo7b7igt11in4nb9ujle7n95o2d60h.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

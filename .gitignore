@@ -1,0 +1,18 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+.signing/
+*.jks
+*.keystore
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+# Firebase Android client config is included for this test project.
+# Do NOT commit service-account JSON files or private signing keys.

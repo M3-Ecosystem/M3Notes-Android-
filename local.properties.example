@@ -1,0 +1,3 @@
+# Copier vers local.properties et adapter au poste de build.
+# Android Studio peut aussi générer ce fichier automatiquement.
+sdk.dir=/chemin/vers/Android/Sdk
