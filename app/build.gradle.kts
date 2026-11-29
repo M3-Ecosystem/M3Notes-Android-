@@ -13,8 +13,8 @@ android {
         applicationId = "com.m3notes.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.1"
+        versionCode = 10
+        versionName = "0.3.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -38,6 +38,17 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // Non-debuggable fallback when R8 cannot run in a low-memory environment.
+        // Still a test build, signed with the project debug key, not a Play release.
+        create("evaluation") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            isJniDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
         // Installable test build: release-style R8/resource shrinking, but the existing debug key
         // so users can update 0.1.x/0.2.0 without uninstalling. Not a Play Store release key.
@@ -82,6 +93,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:21.4.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jsoup:jsoup:1.20.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }

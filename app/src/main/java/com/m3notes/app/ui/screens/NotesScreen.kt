@@ -90,7 +90,9 @@ fun NotesScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String, Boole
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(12.dp)) {
                                 DropdownMenuItem(text = { Text("Coffre") }, leadingIcon = { Icon(AppIcons.LockKeyhole, null) }, onClick = { menu = false; onVault() })
                                 DropdownMenuItem(text = { Text("Exporter / sauvegarder") }, leadingIcon = { Icon(AppIcons.Download, null) }, onClick = { menu = false; onBackup() })
-                                DropdownMenuItem(text = { Text(if (state.dark) "Thème clair" else "Thème sombre") }, leadingIcon = { Icon(if (state.dark) AppIcons.Sun else AppIcons.Moon, null) }, onClick = { menu = false; vm.toggleDark() })
+                                DropdownMenuItem(text = { Text("Thème : suivre le téléphone" + if (state.themeMode == "system") " ✓" else "") }, onClick = { menu = false; vm.setThemeMode("system") })
+                                DropdownMenuItem(text = { Text("Thème clair" + if (state.themeMode == "light") " ✓" else "") }, leadingIcon = { Icon(AppIcons.Sun, null) }, onClick = { menu = false; vm.setThemeMode("light") })
+                                DropdownMenuItem(text = { Text("Thème sombre" + if (state.themeMode == "dark") " ✓" else "") }, leadingIcon = { Icon(AppIcons.Moon, null) }, onClick = { menu = false; vm.setThemeMode("dark") })
                                 DropdownMenuItem(text = { Text("Se déconnecter") }, leadingIcon = { Icon(AppIcons.LogOut, null) }, onClick = { menu = false; vm.signOut() })
                             }
                         }

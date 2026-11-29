@@ -2,6 +2,11 @@ package com.m3notes.app.ui.screens
 
 import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -39,6 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.m3notes.app.ui.AppViewModel
@@ -54,6 +68,13 @@ fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Un
     var code by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     val haze = rememberGlassState()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun submitVaultCode() {
+        if (state.busy) return
+        keyboard?.hide()
+        if (state.hasVault == true) vm.unlockVault(code) else vm.setupVault(code, confirm)
+    }
     LaunchedEffect(Unit) { vm.checkVault() }
     GlassScaffold(
         hazeState = haze, containerColor = MaterialTheme.colorScheme.background,
@@ -69,7 +90,14 @@ fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Un
         floatingActionButton = { if (state.vaultKey != null) FloatingActionButton(onClick = { onOpenNote("new") }, shape = RoundedCornerShape(16.dp)) { Icon(AppIcons.Add, "Nouvelle note du coffre") } }
     ) { padding ->
         if (state.vaultKey == null) {
-            Column(Modifier.fillMaxSize().padding(padding).padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            // Keep the form in the visible area above the keyboard. Scrolling is still
+            // available when creation, large fonts or a small display need more space.
+            Column(
+                Modifier.fillMaxSize().padding(padding)
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
                     Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(AppIcons.LockKeyhole, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
@@ -77,10 +105,20 @@ fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Un
                         Text(if (state.hasVault == true) "Ouvrir le coffre" else "Créer le coffre", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         if (state.hasVault != true) Text("Ce code ne peut pas être récupéré si tu l’oublies.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                         Spacer(Modifier.height(16.dp))
-                        OutlinedTextField(code, { code = it }, label = { Text("Code") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth())
-                        if (state.hasVault != true) OutlinedTextField(confirm, { confirm = it }, label = { Text("Confirmer le code") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        OutlinedTextField(
+                            code, { code = it }, label = { Text("Code") }, visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (state.hasVault == true) ImeAction.Done else ImeAction.Next),
+                            keyboardActions = KeyboardActions(onDone = { submitVaultCode() }, onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
+                        )
+                        if (state.hasVault != true) OutlinedTextField(
+                            confirm, { confirm = it }, label = { Text("Confirmer le code") }, visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submitVaultCode() }),
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        )
                         state.vaultError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
-                        Button(enabled = !state.busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 16.dp), onClick = { if (state.hasVault == true) vm.unlockVault(code) else vm.setupVault(code, confirm) }) {
+                        Button(enabled = !state.busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 16.dp), onClick = ::submitVaultCode) {
                             Text(if (state.hasVault == true) "Déverrouiller" else "Créer le coffre")
                         }
                     }

@@ -1,39 +1,24 @@
-# Publier ce source sur GitHub
+# Mettre à jour le dépôt GitHub Android
 
-Ce dossier est le source Android final **0.2.1** de M3Notes.
+Ce dossier contient le source Android **0.3.4**. Il est destiné au dépôt Android, pas au dépôt du site web.
 
-## IMPORTANT — fichiers sensibles
+## Sécurité
 
-- La clé privée `.signing/debug.keystore` n'est **pas** incluse dans l'archive et ne doit pas être commitée sur GitHub.
-- `local.properties`, les builds, caches et APK sont exclus.
-- `app/google-services.json` est inclus car il configure le client Android Firebase de test. Ce n'est pas une clé de compte de service, mais relis-le avant de rendre le dépôt public.
-- Ne commit jamais un JSON de compte de service Firebase, une clé release, un mot de passe ou un token.
+- Ne publie jamais `.signing/debug.keystore`, d’autres clés privées, des comptes de service, tokens ou mots de passe. La clé utilisée pour les mises à jour a été fournie séparément : conserve-la en lieu sûr hors de GitHub.
+- Les dossiers de build/caches, APK et `local.properties` sont exclus de l’archive et par `.gitignore`.
+- `app/google-services.json` est le fichier de configuration du client Firebase ; il est inclus. Relis-le avant publication, et ne le confonds pas avec un fichier JSON de compte de service.
 
-## Signature
+## Dépôt existant
 
-Pour produire des mises à jour compatibles avec l'APK déjà installée, il faut la même clé de debug que celle utilisée pour 0.1.1 / 0.2.0 / 0.2.1.
-
-- Si tu as sauvegardé cette clé, place-la dans `.signing/debug.keystore` avant de compiler.
-- Sinon, le projet utilisera la clé debug Android par défaut : l’app compilée aura une nouvelle signature et ne pourra pas être mise à jour par-dessus l'ancienne sans désinstallation. Il faudra aussi ajouter la nouvelle empreinte SHA-1 dans Firebase.
-
-## Commandes Git
-
-```bash
-git init
-git add .
-git commit -m "M3Notes Android 0.2.1 — source final optimisé"
-git branch -M main
-git remote add origin https://github.com/TON_COMPTE/TON_DEPOT.git
-git push -u origin main
-```
+Ne lance pas `git init` dans le dossier extrait puis un push forcé : tu pourrais perdre ou écraser l’historique existant. Clone d’abord le dépôt Android existant et crée une branche de travail ; sauvegarde les éventuelles modifications locales. Copie ensuite les fichiers du ZIP extrait dans cette copie, examine les changements et les suppressions nécessaires avant de les valider. N’efface pas `.git`, tes fichiers personnels ni des fichiers propres au dépôt sans les avoir vérifiés. Crée un commit, pousse la branche et ouvre une pull request vers la branche principale. Les étapes exactes dépendent de ton appareil et de l’état du dépôt.
 
 ## Compiler
 
+Installer JDK 17, Android SDK platform 36 et build-tools 36. Pour conserver la compatibilité avec les APK existantes, placer la clé privée sauvegardée séparément dans `.signing/debug.keystore`, sans la publier. Sans elle, la clé de debug par défaut n’aura pas la même signature et le SHA-1 Firebase différera.
+
 ```bash
-./gradlew :app:assembleOptimized
 ./gradlew :app:testOptimizedUnitTest
+./gradlew :app:assembleEvaluation
 ```
 
-APK : `app/build/outputs/apk/optimized/app-optimized.apk`
-
-En environnement limité en mémoire, voir le README pour les options JVM conseillées.
+L’APK d’évaluation se trouve dans `app/build/outputs/apk/evaluation/`. Elle est non débogable mais non optimisée et signée avec une clé de test : elle n’est pas destinée au Play Store. La variante `assembleOptimized` utilise R8 et nécessite davantage de ressources.

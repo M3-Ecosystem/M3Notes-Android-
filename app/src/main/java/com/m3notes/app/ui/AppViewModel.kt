@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.content.res.Configuration
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
@@ -19,10 +21,19 @@ import com.m3notes.app.core.Note
 import com.m3notes.app.core.NoteDraft
 import com.m3notes.app.data.BackupRepository
 import com.m3notes.app.data.DriveRepository
+import com.m3notes.app.data.DraftStore
 import com.m3notes.app.data.NotesRepository
 import com.m3notes.app.data.VaultRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,9 +45,12 @@ import java.util.UUID
 import javax.crypto.spec.SecretKeySpec
 
 private val Application.dataStore by preferencesDataStore("m3notes-settings")
-private val DARK = booleanPreferencesKey("dark")
+private val THEME = stringPreferencesKey("theme_mode")
+private val READING_SIZE = stringPreferencesKey("reading_size")
+private val NUMBERED_CARDS = booleanPreferencesKey("numbered_cards")
 
 data class PendingExport(val filename: String, val mimeType: String, val bytes: ByteArray)
+data class PendingAttachmentDownload(val attachment: Attachment, val vault: Boolean, val userId: String)
 
 data class UiState(
     val user: FirebaseUser? = null,
@@ -44,6 +58,10 @@ data class UiState(
     val notes: List<Note> = emptyList(),
     val notesError: String? = null,
     val dark: Boolean = false,
+    val themeMode: String = "system",
+    val readingSize: String = "normal",
+    val numberedCards: Boolean = true,
+    val draftError: String? = null,
     val viewMode: String = "active",
     val search: String = "",
     val activeLabel: String? = null,
@@ -56,6 +74,9 @@ data class UiState(
     val message: String? = null,
     val busy: Boolean = false,
     val pendingExport: PendingExport? = null,
+    val pendingAttachmentDownload: PendingAttachmentDownload? = null,
+    val downloadingAttachment: PendingAttachmentDownload? = null,
+    val downloadStatus: String? = null,
     val sharedDraft: NoteDraft? = null
 )
 
@@ -65,21 +86,34 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     val driveAuth = DriveAuthManager(app)
     private val notesRepo = NotesRepository(db)
     private val vaultRepo = VaultRepository(db)
+    private val draftStore = DraftStore(app)
+    private sealed interface DraftCommand {
+        data class Write(val key: SecretKeySpec?, val draft: NoteDraft?) : DraftCommand
+        data class Read(val key: SecretKeySpec?, val result: CompletableDeferred<Result<NoteDraft?>>) : DraftCommand
+    }
+    private val draftChannels = mutableMapOf<String, Channel<DraftCommand>>()
     val drive = DriveRepository(app)
     private val backup = BackupRepository(app, db, drive, vaultRepo)
 
-    private val _state = MutableStateFlow(UiState())
+    private var systemDark = (app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    private val _state = MutableStateFlow(UiState(dark = systemDark))
     val state = _state.asStateFlow()
     private var notesJob: Job? = null
     private var lockJob: Job? = null
+    private var downloadJob: Job? = null
 
     init {
         drive.clearOldSharedCache()
+        drive.clearAbandonedAttachmentDownloads()
         viewModelScope.launch {
-            app.dataStore.data.collect { prefs -> _state.update { it.copy(dark = prefs[DARK] ?: false) } }
+            app.dataStore.data.collect { prefs ->
+                val mode = prefs[THEME]?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+                _state.update { it.copy(themeMode = mode, dark = if (mode == "system") systemDark else mode == "dark", readingSize = prefs[READING_SIZE]?.takeIf { size -> size in setOf("small", "normal", "large") } ?: "normal", numberedCards = prefs[NUMBERED_CARDS] ?: true) }
+            }
         }
         viewModelScope.launch {
             auth.observe().collect { user ->
+                if (state.value.user?.uid != user?.uid) cancelAttachmentDownload()
                 notesJob?.cancel()
                 lockVault()
                 _state.update { it.copy(user = user, authLoading = false, notes = emptyList(), selectedIds = emptySet(), hasVault = null, vaultError = null) }
@@ -106,7 +140,66 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private val onError: (String) -> Unit = { message(it) }
     private fun uid(): String = state.value.user?.uid ?: error("Utilisateur non connecté")
 
-    fun toggleDark() = viewModelScope.launch { app.dataStore.edit { it[DARK] = !(state.value.dark) } }
+    fun setSystemDark(dark: Boolean) {
+        systemDark = dark
+        _state.update { if (it.themeMode == "system") it.copy(dark = dark) else it }
+    }
+
+    fun setThemeMode(mode: String) = viewModelScope.launch {
+        require(mode in setOf("system", "light", "dark"))
+        app.dataStore.edit { it[THEME] = mode }
+    }
+    fun setReadingSize(size: String) = viewModelScope.launch {
+        require(size in setOf("small", "normal", "large"))
+        app.dataStore.edit { it[READING_SIZE] = size }
+    }
+
+    fun setNumberedCards(enabled: Boolean) = viewModelScope.launch {
+        app.dataStore.edit { it[NUMBERED_CARDS] = enabled }
+    }
+
+    private fun draftChannel(user: String, noteId: String, vault: Boolean): Channel<DraftCommand> {
+        val channelKey = "$user/$vault/$noteId"
+        return draftChannels.getOrPut(channelKey) {
+            Channel<DraftCommand>(Channel.UNLIMITED).also { queue ->
+                viewModelScope.launch(Dispatchers.IO) {
+                    var buffered: DraftCommand? = null
+                    while (true) {
+                        var operation = buffered ?: queue.receiveCatching().getOrNull() ?: break
+                        buffered = null
+                        // Coalesce consecutive writes without overtaking a queued read.
+                        if (operation is DraftCommand.Write) {
+                            while (true) {
+                                val next = queue.tryReceive().getOrNull() ?: break
+                                if (next is DraftCommand.Write) operation = next else { buffered = next; break }
+                            }
+                        }
+                        when (val command = operation) {
+                            is DraftCommand.Write -> runCatching { draftStore.write(user, noteId, vault, command.key, command.draft) }
+                                .onFailure { error -> _state.update { it.copy(draftError = "Impossible de conserver le brouillon sur cet appareil : ${error.localizedMessage ?: "erreur"}") } }
+                            is DraftCommand.Read -> command.result.complete(runCatching { draftStore.load(user, noteId, vault, command.key) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Reads follow all preceding writes for the same note, even during a quick reopen.
+    suspend fun loadDraft(noteId: String, vault: Boolean): NoteDraft? {
+        val user = uid()
+        val key = if (vault) state.value.vaultKey ?: error("Coffre verrouillé") else null
+        val result = CompletableDeferred<Result<NoteDraft?>>()
+        draftChannel(user, noteId, vault).send(DraftCommand.Read(key, result))
+        return result.await().getOrThrow()
+    }
+
+    fun queueDraft(noteId: String, vault: Boolean, draft: NoteDraft?) {
+        val user = state.value.user?.uid ?: return
+        val key = if (vault) state.value.vaultKey ?: return else null
+        draftChannel(user, noteId, vault).trySend(DraftCommand.Write(key, draft))
+    }
+
     fun setView(mode: String) = _state.update { it.copy(viewMode = if (it.viewMode == mode) "active" else mode, selectedIds = emptySet(), activeLabel = null) }
     fun setSearch(value: String) = _state.update { it.copy(search = value) }
     fun setLabel(value: String?) = _state.update { it.copy(activeLabel = if (it.activeLabel == value) null else value) }
@@ -150,16 +243,17 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }.onFailure { message(it.localizedMessage ?: "Enregistrement impossible") }.getOrNull()
     }
 
-    /** Used by the redesigned editor: waits for the local Firestore commit and surfaces failures. */
+    /** Confirms that the specific write is visible in Firestore’s local cache. */
     suspend fun saveEditorAwait(noteId: String, draft: NoteDraft, vault: Boolean): String {
         val id = if (vault) {
             val key = state.value.vaultKey ?: error("Coffre verrouillé")
             withContext(Dispatchers.Default) {
-                vaultRepo.saveAwait(uid(), noteId.takeIf { it != "new" }, key, draft)
+                vaultRepo.saveAwait(uid(), noteId.takeIf { it != "new" }, key, draft, onError)
             }
         } else {
             val original = state.value.notes.find { it.id == noteId && !it.isVault }
-            notesRepo.saveAwait(uid(), original, draft)
+            if (noteId != "new" && original == null) error("Note introuvable : impossible de l’enregistrer")
+            notesRepo.saveAwait(uid(), original, draft, onError)
         }
         _state.update { it.copy(sharedDraft = null) }
         return id
@@ -256,6 +350,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun lockVault() {
+        if (state.value.downloadingAttachment?.vault == true) cancelAttachmentDownload()
         lockJob?.cancel()
         drive.clearDecryptedCache()
         _state.update { it.copy(vaultKey = null, vaultNotes = emptyList()) }
@@ -300,6 +395,75 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     suspend fun openAttachment(attachment: Attachment, vault: Boolean, activity: Activity): Intent {
         val token = driveAuth.token(activity)
         return drive.openIntent(token, attachment, if (vault) state.value.vaultKey else null)
+    }
+
+    /** Called only after the vault warning (when applicable). */
+    fun prepareAttachmentDownload(attachment: Attachment, vault: Boolean): Intent? {
+        val current = state.value
+        val user = current.user?.uid ?: run { message("Utilisateur non connecté"); return null }
+        if (current.busy || current.pendingAttachmentDownload != null || current.downloadingAttachment != null) {
+            message("Une opération est déjà en cours")
+            return null
+        }
+        if (vault && current.vaultKey == null) { message("Déverrouille d’abord le coffre"); return null }
+        if (attachment.driveFileId.isBlank()) { message("Fichier Drive introuvable"); return null }
+        val mime = attachment.mimeType.takeIf { it.matches(Regex("[A-Za-z0-9!#$&^_.+\\-]+/[A-Za-z0-9!#$&^_.+\\-]+")) } ?: "application/octet-stream"
+        val filename = attachment.name.replace(Regex("[/\\\\\u0000-\u001f]"), "_").trim().take(180).ifBlank { "m3notes-fichier" }
+        _state.update { it.copy(pendingAttachmentDownload = PendingAttachmentDownload(attachment, vault, user)) }
+        return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_TITLE, filename)
+        }
+    }
+
+    fun attachmentPickerFailed() {
+        _state.update { it.copy(pendingAttachmentDownload = null) }
+        message("Impossible d’ouvrir le sélecteur de fichiers")
+    }
+
+    fun attachmentDestinationChosen(uri: Uri?, activity: Activity) {
+        val request = state.value.pendingAttachmentDownload
+        _state.update { it.copy(pendingAttachmentDownload = null) }
+        if (request == null) {
+            if (uri != null) message("Téléchargement interrompu : vérifie si un fichier vide a été créé dans le dossier choisi")
+            return
+        }
+        if (uri == null) return // Picker cancelled: no document was selected.
+        _state.update { it.copy(downloadingAttachment = request, downloadStatus = "Préparation…") }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                if (state.value.user?.uid != request.userId) error("Le compte a changé")
+                val key = if (request.vault) state.value.vaultKey ?: error("Le coffre est verrouillé") else null
+                val token = driveAuth.token(activity)
+                currentCoroutineContext().ensureActive()
+                if (state.value.user?.uid != request.userId || (request.vault && state.value.vaultKey !== key)) error("Le compte ou le coffre a changé")
+                drive.downloadToDocument(token, request.attachment, uri, key) { phase -> _state.update { it.copy(downloadStatus = phase) } }
+                currentCoroutineContext().ensureActive()
+                message("Fichier enregistré dans l’emplacement choisi")
+            } catch (error: Throwable) {
+                // CREATE_DOCUMENT may already have made an empty or partial file.
+                val removed = withContext(NonCancellable + Dispatchers.IO) { drive.deleteCreatedDocument(uri) }
+                if (error is Error) throw error
+                val cancelled = error is CancellationException || !currentCoroutineContext().isActive
+                val integrityError = generateSequence(error) { it.cause }.any { it is javax.crypto.AEADBadTagException }
+                val reason = when {
+                    cancelled -> "Téléchargement annulé"
+                    integrityError -> "Impossible de vérifier l’intégrité du fichier du coffre"
+                    else -> "Téléchargement impossible : ${error.localizedMessage ?: "erreur inconnue"}"
+                }
+                message(reason + if (!removed) ". Un fichier vide ou incomplet peut rester dans le dossier choisi ; vérifie-le." else "")
+            } finally {
+                _state.update { it.copy(downloadingAttachment = null, downloadStatus = null) }
+            }
+        }
+        downloadJob = job
+        job.start()
+    }
+
+    fun cancelAttachmentDownload() {
+        downloadJob?.cancel()
+        drive.cancelAttachmentDownload()
     }
 
     fun prepareExport(format: String, activity: Activity) = viewModelScope.launch {
@@ -357,6 +521,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun signOut() {
+        cancelAttachmentDownload()
         lockVault()
         driveAuth.clear()
         auth.signOut()

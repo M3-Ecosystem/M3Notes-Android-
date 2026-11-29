@@ -22,7 +22,7 @@ data class Attachment(
         put("driveFileId", driveFileId)
         put("name", name)
         put("mimeType", mimeType)
-        put("size", size)
+        put("size", this@Attachment.size)
         relativePath?.let { put("relativePath", it) }
         webViewLink?.let { put("webViewLink", it) }
     }
@@ -65,7 +65,8 @@ data class Note(
     val createdAt: Long? = null,
     val updatedAt: Long? = null,
     val deletedAt: Long? = null,
-    val pendingWrites: Boolean = false
+    val pendingWrites: Boolean = false,
+    val fromCache: Boolean = false
 ) {
     val sortTime: Long get() = updatedAt ?: createdAt ?: 0
     fun toDraft() = NoteDraft(title, content, color, labels, isPinned, isFavorite, isArchived, isChecklist, checklist, attachments, imageUrls)
@@ -150,7 +151,8 @@ fun DocumentSnapshot.toNote(): Note {
         createdAt = millis("createdAt"),
         updatedAt = millis("updatedAt"),
         deletedAt = millis("deletedAt"),
-        pendingWrites = metadata.hasPendingWrites()
+        pendingWrites = metadata.hasPendingWrites(),
+        fromCache = metadata.isFromCache
     )
 }
 

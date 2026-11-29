@@ -87,15 +87,16 @@ class NotesRepository(private val db: FirebaseFirestore) {
         return original.id
     }
 
-    /** Awaits Firestore's local commit, so the editor can report errors and offline pending writes honestly. */
-    suspend fun saveAwait(userId: String, original: Note?, draft: NoteDraft): String {
+    /** Returns once the write is visible locally; server errors are reported asynchronously. */
+    suspend fun saveAwait(userId: String, original: Note?, draft: NoteDraft, onSyncError: (String) -> Unit): String {
         if (original == null) {
             val ref = notes.document()
-            val now = Timestamp.now()
-            ref.set(draft.fields() + mapOf(
+            val now = nextLocalWriteTimestamp()
+            val data = draft.fields() + mapOf(
                 "userId" to userId, "isVault" to false, "isDeleted" to false, "deletedAt" to null,
                 "createdAt" to now, "updatedAt" to now
-            )).await()
+            )
+            awaitLocalWrite(ref, now, onSyncError) { ref.set(data) }
             return ref.id
         }
         val ref = notes.document(original.id)
@@ -110,8 +111,9 @@ class NotesRepository(private val db: FirebaseFirestore) {
         if (original.historyFields() != next.historyFields()) {
             batch.set(ref.collection("history").document(), original.historyFields() + ("savedAt" to Timestamp.now()))
         }
-        batch.update(ref, draft.fields() + ("updatedAt" to Timestamp.now()))
-        batch.commit().await()
+        val now = nextLocalWriteTimestamp()
+        batch.update(ref, draft.fields() + ("updatedAt" to now))
+        awaitLocalWrite(ref, now, onSyncError) { batch.commit() }
         return original.id
     }
 

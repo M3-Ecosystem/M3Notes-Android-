@@ -4,13 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import com.m3notes.app.core.Attachment
 import com.m3notes.app.core.VaultCrypto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Call
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -174,6 +178,52 @@ class DriveRepository(private val context: Context) {
             if (!response.isSuccessful) throw driveError(response.body?.string(), response.code)
             response.body?.bytes() ?: error("Fichier vide")
         }
+    }
+
+    @Volatile private var activeAttachmentDownload: Call? = null
+
+    fun cancelAttachmentDownload() { activeAttachmentDownload?.cancel() }
+
+    /** Stages into private cache, authenticates vault data, then writes the selected document. */
+    suspend fun downloadToDocument(token: String, attachment: Attachment, destination: Uri, vaultKey: SecretKeySpec?, onPhase: (String) -> Unit) = withContext(Dispatchers.IO) {
+        val job = currentCoroutineContext()
+        val directory = File(context.cacheDir, "attachment-downloads").apply { mkdirs() }
+        val temp = File.createTempFile("transfer-", ".tmp", directory)
+        try {
+            job.ensureActive()
+            onPhase(if (vaultKey != null) "Téléchargement et vérification…" else "Téléchargement…")
+            val url = android.net.Uri.parse("https://www.googleapis.com/drive/v3/files").buildUpon()
+                .appendPath(attachment.driveFileId).appendQueryParameter("alt", "media").build().toString()
+            val request = Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
+            val call = client.newCall(request)
+            activeAttachmentDownload = call
+            job.ensureActive()
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw driveError(response.body?.string(), response.code)
+                val input = response.body?.byteStream() ?: error("Réponse Drive vide")
+                AttachmentTransfer.stage(input, temp, vaultKey) { job.ensureActive() }
+            }
+            job.ensureActive()
+            onPhase("Enregistrement…")
+            // The chosen document is not opened until the GCM tag has been validated.
+            val output = context.contentResolver.openOutputStream(destination, "w") ?: error("Impossible d’ouvrir l’emplacement choisi")
+            output.use { dest -> temp.inputStream().use { source -> AttachmentTransfer.copy(source, dest) { job.ensureActive() } }; dest.flush() }
+            job.ensureActive()
+        } finally {
+            activeAttachmentDownload = null
+            temp.delete()
+        }
+    }
+
+    /** Best effort: some document providers do not allow deletion. */
+    fun deleteCreatedDocument(uri: Uri): Boolean {
+        val resolver = context.contentResolver
+        return runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false) ||
+            runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false)
+    }
+
+    fun clearAbandonedAttachmentDownloads() {
+        File(context.cacheDir, "attachment-downloads").deleteRecursively()
     }
 
     suspend fun openIntent(token: String, attachment: Attachment, vaultKey: SecretKeySpec?): Intent = withContext(Dispatchers.IO) {

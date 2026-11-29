@@ -1,5 +1,38 @@
 # Changelog Android
 
+## 0.3.4 — versionCode 10
+- Images Markdown HTTPS seules sur leur ligne : affichage en lecture, chargement manuel dans le coffre, nouvel essai si indisponible.
+- APK d’évaluation non optimisé et non débogable ; mise en page à valider sur appareil.
+
+## 0.3.3 — versionCode 9
+- Tableaux Markdown défilables, blocs de code avec copie, mise en cadre optionnelle des suites numériques reconnaissables.
+- Gestion en lecture des caractères Markdown échappés.
+- Texte de la note inchangé ; à vérifier sur appareil.
+
+## 0.3.2 — versionCode 8
+- Le formulaire du coffre tient compte du clavier et défile si nécessaire.
+- Action de validation du clavier pour le coffre ; écran de connexion adapté au clavier et aux barres système.
+- À valider sur appareil.
+
+## 0.3.1 — versionCode 7
+- Téléchargement des pièces jointes des notes normales et du coffre dans un emplacement choisi via Android.
+- Avertissement avant export déchiffré du coffre et vérification AES-GCM avant écriture finale.
+- Annulation et nettoyage des fichiers incomplets dans la mesure permise par le fournisseur ; garde-fou mémoire pour le déchiffrement.
+- À valider sur appareil.
+
+## 0.3.0 — versionCode 6
+- Aperçus de liens en mode lecture, désactivés dans le coffre ; collecte limitée sans accès réseau local.
+- Brouillons locaux récupérables, chiffrés pour le coffre.
+- Trois tailles de texte en lecture, mémorisées sur l’appareil.
+- Correction du champ taille des nouvelles pièces jointes.
+- Version à valider sur appareil ; détails et limites dans les notes de version.
+
+## 0.2.2 — versionCode 5
+- Suit par défaut le thème du téléphone, avec choix manuel système/clair/sombre.
+- Contraste des barres système adapté au thème et à la couleur de la note.
+- L’éditeur attend la visibilité de sa modification dans le cache Firestore plutôt que la réponse du serveur ; affichage de la synchronisation en attente.
+- À vérifier sur appareil, notamment hors connexion et après reconnexion.
+
 ## 0.2.1 — versionCode 4
 - APK optimisé R8 + shrinkResources : environ 6,6 Mio contre 44 Mio pour la 0.2.0 debug.
 - Suppression des dépendances/outils inutilisés.
