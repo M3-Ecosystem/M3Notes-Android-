@@ -30,6 +30,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.m3notes.app.reader.ReaderActivity
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.screens.BackupScreen
 import com.m3notes.app.ui.screens.EditorScreen
@@ -48,6 +49,13 @@ class MainActivity : ComponentActivity() {
         vm.driveAuth.launcher = driveLauncher
         val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
             if (uri != null) vm.writeExport(uri) else vm.cancelExport()
+        }
+        val readerLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) startActivity(Intent(this, ReaderActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                setDataAndType(uri, contentResolver.getType(uri) ?: "application/octet-stream")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
         }
         val attachmentDownloadLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             vm.attachmentDestinationChosen(if (result.resultCode == Activity.RESULT_OK) result.data?.data else null, this)
@@ -81,7 +89,7 @@ class MainActivity : ComponentActivity() {
                             state.authLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                             state.user == null -> LoginScreen(vm, this@MainActivity)
                             else -> NavHost(nav, startDestination = "notes") {
-                                composable("notes") { NotesScreen(vm, this@MainActivity, onOpenNote = { id, vault -> nav.navigate("editor/$id?vault=$vault") }, onVault = { nav.navigate("vault") }, onBackup = { nav.navigate("backup") }) }
+                                composable("notes") { NotesScreen(vm, this@MainActivity, onOpenNote = { id, vault -> nav.navigate("editor/$id?vault=$vault") }, onVault = { nav.navigate("vault") }, onBackup = { nav.navigate("backup") }, onReadFile = { readerLauncher.launch(arrayOf("*/*")) }) }
                                 composable("editor/{noteId}?vault={vault}", arguments = listOf(navArgument("noteId") { type = NavType.StringType }, navArgument("vault") { type = NavType.BoolType; defaultValue = false })) { entry ->
                                     EditorScreen(
                                         vm, this@MainActivity, entry.arguments?.getString("noteId") ?: "new", entry.arguments?.getBoolean("vault") ?: false,

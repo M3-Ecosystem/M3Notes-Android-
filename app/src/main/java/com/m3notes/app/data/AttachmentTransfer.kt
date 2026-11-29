@@ -13,6 +13,18 @@ import javax.crypto.spec.SecretKeySpec
  * before any byte is copied to the document provider. Failed stages are removed.
  */
 internal object AttachmentTransfer {
+    /** Unique-looking name: never intentionally select an existing document. */
+    fun newName(original: String, randomSuffix: String): String {
+        require(randomSuffix.matches(Regex("[a-f0-9]{32}")))
+        val safe = original.replace(Regex("[/\\\\\u0000-\u001f]"), "_").trim().take(150).ifBlank { "m3notes-fichier" }
+        val dot = safe.lastIndexOf('.').takeIf { it > 0 && safe.length - it <= 16 } ?: safe.length
+        return safe.substring(0, dot) + "-m3notes-" + randomSuffix + safe.substring(dot)
+    }
+
+    fun requireFreshId(existingIds: Set<String>, createdId: String) {
+        require(createdId.isNotBlank() && createdId !in existingIds) { "Le fournisseur a retourné un fichier existant : opération arrêtée" }
+    }
+
     fun copy(input: InputStream, output: OutputStream, checkpoint: () -> Unit = {}) {
         val buffer = ByteArray(32 * 1024)
         while (true) {

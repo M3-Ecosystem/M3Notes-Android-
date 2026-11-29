@@ -54,7 +54,7 @@ import com.m3notes.app.ui.components.rememberGlassState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotesScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String, Boolean) -> Unit, onVault: () -> Unit, onBackup: () -> Unit) {
+fun NotesScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String, Boolean) -> Unit, onVault: () -> Unit, onBackup: () -> Unit, onReadFile: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val notes = vm.visibleNotes()
     val selection = state.selectedIds.isNotEmpty()
@@ -88,6 +88,7 @@ fun NotesScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String, Boole
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(AppIcons.MoreVert, "Menu") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(12.dp)) {
+                                DropdownMenuItem(text = { Text("Ouvrir un fichier") }, leadingIcon = { Icon(AppIcons.OpenInNew, null) }, onClick = { menu = false; onReadFile() })
                                 DropdownMenuItem(text = { Text("Coffre") }, leadingIcon = { Icon(AppIcons.LockKeyhole, null) }, onClick = { menu = false; onVault() })
                                 DropdownMenuItem(text = { Text("Exporter / sauvegarder") }, leadingIcon = { Icon(AppIcons.Download, null) }, onClick = { menu = false; onBackup() })
                                 DropdownMenuItem(text = { Text("Thème : suivre le téléphone" + if (state.themeMode == "system") " ✓" else "") }, onClick = { menu = false; vm.setThemeMode("system") })
