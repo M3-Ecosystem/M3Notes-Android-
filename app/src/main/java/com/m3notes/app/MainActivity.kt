@@ -1,5 +1,6 @@
 package com.m3notes.app
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -7,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,10 +18,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -45,9 +49,20 @@ class MainActivity : ComponentActivity() {
         val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
             if (uri != null) vm.writeExport(uri) else vm.cancelExport()
         }
+        val attachmentDownloadLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            vm.attachmentDestinationChosen(if (result.resultCode == Activity.RESULT_OK) result.data?.data else null, this)
+        }
         vm.receiveShare(intent)
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            LaunchedEffect(systemDark) { vm.setSystemDark(systemDark) }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !state.dark
+                    isAppearanceLightNavigationBars = !state.dark
+                }
+            }
             M3NotesTheme(state.dark) {
                 val snackbar = remember { SnackbarHostState() }
                 val nav = rememberNavController()
@@ -68,7 +83,15 @@ class MainActivity : ComponentActivity() {
                             else -> NavHost(nav, startDestination = "notes") {
                                 composable("notes") { NotesScreen(vm, this@MainActivity, onOpenNote = { id, vault -> nav.navigate("editor/$id?vault=$vault") }, onVault = { nav.navigate("vault") }, onBackup = { nav.navigate("backup") }) }
                                 composable("editor/{noteId}?vault={vault}", arguments = listOf(navArgument("noteId") { type = NavType.StringType }, navArgument("vault") { type = NavType.BoolType; defaultValue = false })) { entry ->
-                                    EditorScreen(vm, this@MainActivity, entry.arguments?.getString("noteId") ?: "new", entry.arguments?.getBoolean("vault") ?: false) { nav.popBackStack() }
+                                    EditorScreen(
+                                        vm, this@MainActivity, entry.arguments?.getString("noteId") ?: "new", entry.arguments?.getBoolean("vault") ?: false,
+                                        onDownload = { attachment, vault ->
+                                            vm.prepareAttachmentDownload(attachment, vault)?.let { request ->
+                                                runCatching { attachmentDownloadLauncher.launch(request) }.onFailure { vm.attachmentPickerFailed() }
+                                            }
+                                        },
+                                        onBack = { nav.popBackStack() }
+                                    )
                                 }
                                 composable("vault") { VaultScreen(vm, this@MainActivity, onOpenNote = { id -> nav.navigate("editor/$id?vault=true") }) { nav.popBackStack() } }
                                 composable("backup") { BackupScreen(vm, this@MainActivity) { nav.popBackStack() } }

@@ -85,23 +85,26 @@ class VaultRepository(private val db: FirebaseFirestore) {
         )).addOnFailureListener { onError(it.localizedMessage ?: "Enregistrement du coffre impossible") }
     }
 
-    suspend fun saveAwait(userId: String, noteId: String?, key: SecretKeySpec, draft: com.m3notes.app.core.NoteDraft): String {
+    suspend fun saveAwait(userId: String, noteId: String?, key: SecretKeySpec, draft: com.m3notes.app.core.NoteDraft, onSyncError: (String) -> Unit): String {
+        val timestamp = nextLocalWriteTimestamp()
         val payload = mapOf(
             "encTitle" to VaultCrypto.encryptText(key, draft.title.trim()),
             "encContent" to VaultCrypto.encryptText(key, draft.content.trim()),
             "encAttachments" to encryptAttachments(draft.attachments, key),
-            "updatedAt" to Timestamp.now()
+            "updatedAt" to timestamp
         )
         return if (noteId == null) {
             val ref = notes.document()
             val now = Timestamp.now()
-            ref.set(payload + mapOf(
+            val data = payload + mapOf(
                 "userId" to userId, "isVault" to true, "isPinned" to false, "isArchived" to false,
                 "isDeleted" to false, "deletedAt" to null, "createdAt" to now
-            )).await()
+            )
+            awaitLocalWrite(ref, timestamp, onSyncError) { ref.set(data) }
             ref.id
         } else {
-            notes.document(noteId).update(payload).await()
+            val ref = notes.document(noteId)
+            awaitLocalWrite(ref, timestamp, onSyncError) { ref.update(payload) }
             noteId
         }
     }

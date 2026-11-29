@@ -56,16 +56,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.WindowCompat
 import com.m3notes.app.core.Attachment
 import com.m3notes.app.core.ChecklistItem
 import com.m3notes.app.core.NoteDraft
@@ -97,7 +102,7 @@ import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Boolean, onBack: () -> Unit) {
+fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Boolean, onDownload: (Attachment, Boolean) -> Unit, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     var currentId by remember(noteId, vault) { mutableStateOf(noteId) }
     val note = if (vault) state.vaultNotes.find { it.id == currentId } else state.notes.find { it.id == currentId && !it.isVault }
@@ -115,11 +120,31 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     var confirmTitle by remember { mutableStateOf("") }
     var confirmMessage by remember { mutableStateOf("") }
     var newItem by remember { mutableStateOf("") }
+    var draftChecked by remember(noteId, vault) { mutableStateOf(false) }
+    var recovery by remember(noteId, vault) { mutableStateOf<NoteDraft?>(null) }
+    var draftLoadError by remember(noteId, vault) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val haze = rememberGlassState()
+    val readingScale = when (state.readingSize) { "small" -> 0.875f; "large" -> 1.25f; else -> 1f }
     val pageColor = noteEditorColor(draft.color, state.dark)
     val ink = noteInk(draft.color, state.dark)
+    // Restore theme-wide bar contrast when the editor leaves the composition.
+    DisposableEffect(activity, state.dark) {
+        onDispose {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = !state.dark
+                isAppearanceLightNavigationBars = !state.dark
+            }
+        }
+    }
+    // The editor can have a note-specific background independent of the theme.
+    SideEffect {
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = pageColor.luminance() > 0.5f
+            isAppearanceLightNavigationBars = pageColor.luminance() > 0.5f
+        }
+    }
     val dirty = draft != savedDraft
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty() && currentId != "new") vm.attachFiles(currentId, vault, uris, activity)
@@ -137,6 +162,22 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         }
     }
 
+    LaunchedEffect(noteId, vault, state.user?.uid, state.vaultKey, initialized) {
+        if (!draftChecked && state.user != null && (!vault || state.vaultKey != null) && (noteId == "new" || initialized)) {
+            runCatching { vm.loadDraft(noteId, vault) }
+                .onSuccess { found -> recovery = found?.takeIf { it != savedDraft } }
+                .onFailure { draftLoadError = "Impossible de lire le brouillon local. Il a été conservé sur l’appareil." }
+            draftChecked = true
+        }
+    }
+    LaunchedEffect(draftChecked, recovery, draftLoadError, currentId, state.vaultKey) {
+        if (draftChecked && recovery == null && draftLoadError == null && (!vault || state.vaultKey != null)) {
+            snapshotFlow { draft to savedDraft }.collect { (current, saved) ->
+                vm.queueDraft(currentId, vault, if (current != saved || (currentId == "new" && !current.isEmpty)) current else null)
+            }
+        }
+    }
+
     fun persist(next: NoteDraft = draft, after: (String) -> Unit = {}) {
         if (saving) return
         if (next.isEmpty && currentId == "new") { after(currentId); return }
@@ -144,11 +185,13 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         scope.launch {
             runCatching { vm.saveEditorAwait(currentId, next, vault) }
                 .onSuccess { id ->
+                    if (id != currentId) vm.queueDraft(currentId, vault, null)
                     currentId = id
                     savedDraft = next
                     if (draft == next) draft = next
                     saving = false
-                    after(id)
+                    if (draft == next) after(id)
+                    else saveError = "Des modifications récentes restent à enregistrer."
                 }
                 .onFailure {
                     saving = false
@@ -191,12 +234,20 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         return
     }
 
+    if (!draftChecked) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Chargement du brouillon…")
+        }
+        return
+    }
+
     val status = when {
         saving -> "Enregistrement…"
         saveError != null -> "Erreur — réessayer"
         dirty -> "Modifications non enregistrées"
         currentId == "new" -> "Nouvelle note"
-        note?.pendingWrites == true -> "Enregistré · sync en attente"
+        note?.pendingWrites == true || (note == null && currentId != "new") -> "Enregistré sur l’appareil · sync en attente"
+        note?.fromCache == true -> "Enregistré sur l’appareil · hors ligne"
         else -> "Enregistré"
     }
 
@@ -219,6 +270,12 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(AppIcons.MoreVert, "Menu") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(12.dp)) {
+                            if (!editing) {
+                                DropdownMenuItem(text = { Text("Texte : petit" + if (state.readingSize == "small") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("small") })
+                                DropdownMenuItem(text = { Text("Texte : normal" + if (state.readingSize == "normal") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("normal") })
+                                DropdownMenuItem(text = { Text("Texte : grand" + if (state.readingSize == "large") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("large") })
+                                DropdownMenuItem(text = { Text(if (state.numberedCards) "Sections numérotées : affichage classique" else "Sections numérotées : affichage en cadre") }, onClick = { menu = false; vm.setNumberedCards(!state.numberedCards) })
+                            }
                             DropdownMenuItem(text = { Text("Partager") }, leadingIcon = { Icon(AppIcons.Share, null) }, onClick = { menu = false; share() })
                             if (note != null && !vault) {
                                 DropdownMenuItem(text = { Text("Historique") }, leadingIcon = { Icon(AppIcons.History, null) }, onClick = { menu = false; historyDialog = true })
@@ -255,7 +312,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                             EditorTool(AppIcons.Palette, "Couleur", ink, Modifier.weight(1f)) { optionsSheet = true }
                             EditorTool(AppIcons.Tag, "Labels", ink, Modifier.weight(1f)) { optionsSheet = true }
                         }
-                        EditorTool(AppIcons.Paperclip, "Fichier", ink, Modifier.weight(1f), enabled = currentId != "new" && !state.busy) { picker.launch(arrayOf("*/*")) }
+                        EditorTool(AppIcons.Paperclip, "Fichier", ink, Modifier.weight(1f), enabled = currentId != "new" && !state.busy && state.pendingAttachmentDownload == null && state.downloadingAttachment == null) { picker.launch(arrayOf("*/*")) }
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -279,6 +336,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             saveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            (draftLoadError ?: state.draftError)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (editing) {
                 BasicTextField(
                     value = draft.title, onValueChange = { draft = draft.copy(title = it) }, singleLine = true,
@@ -287,7 +345,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     decorationBox = { inner -> Box { if (draft.title.isEmpty()) Text("Titre", style = MaterialTheme.typography.titleLarge, color = ink.copy(alpha = .4f)); inner() } }
                 )
             } else {
-                Text(draft.title.ifBlank { "Sans titre" }, style = MaterialTheme.typography.titleLarge, color = ink, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                Text(draft.title.ifBlank { "Sans titre" }, style = MaterialTheme.typography.titleLarge.copy(fontSize = MaterialTheme.typography.titleLarge.fontSize * readingScale), color = ink, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
             }
             val millis = note?.updatedAt ?: note?.createdAt
             if (millis != null) Text((if (note?.updatedAt != null) "Modifiée " else "Créée ") + SimpleDateFormat("d MMM yyyy · HH:mm", Locale.FRANCE).format(Date(millis)), fontSize = 12.sp, color = ink.copy(alpha = .58f))
@@ -308,7 +366,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = ink, textDecoration = if (item.isChecked) TextDecoration.LineThrough else null), cursorBrush = SolidColor(ink), modifier = Modifier.weight(1f))
                                 IconButton(onClick = { draft = draft.copy(checklist = draft.checklist.filterNot { it.id == item.id }) }) { Icon(AppIcons.X, "Retirer", tint = ink.copy(alpha = .7f), modifier = Modifier.size(18.dp)) }
                             } else {
-                                Text(item.text, color = ink, textDecoration = if (item.isChecked) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f).clickable { toggleChecklistItem(item, !item.isChecked) }.padding(vertical = 10.dp))
+                                Text(item.text, color = ink, fontSize = MaterialTheme.typography.bodyLarge.fontSize * readingScale, textDecoration = if (item.isChecked) TextDecoration.LineThrough else null, modifier = Modifier.weight(1f).clickable { toggleChecklistItem(item, !item.isChecked) }.padding(vertical = 10.dp))
                             }
                         }
                     }
@@ -327,12 +385,18 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     decorationBox = { inner -> Box { if (draft.content.isEmpty()) Text("Note", color = ink.copy(alpha = .38f)); inner() } }
                 )
             } else {
-                MarkdownText(draft.content, Modifier.fillMaxWidth().heightIn(min = 160.dp).padding(top = 8.dp), color = ink)
+                MarkdownText(draft.content, Modifier.fillMaxWidth().heightIn(min = 160.dp).padding(top = 8.dp), color = ink, scale = readingScale, previewsEnabled = !vault, cardsEnabled = state.numberedCards, sensitive = vault)
             }
             if (currentId != "new") {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(AppIcons.Paperclip, null, Modifier.size(16.dp), tint = ink.copy(alpha = .7f)); Spacer(Modifier.width(6.dp))
                     Text("Pièces jointes (${draft.attachments.size})", fontWeight = FontWeight.SemiBold, color = ink, fontSize = 14.sp)
+                }
+                state.downloadStatus?.let { status ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(status, color = ink.copy(alpha = .75f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = vm::cancelAttachmentDownload) { Text("Annuler") }
+                    }
                 }
                 draft.attachments.forEach { attachment ->
                     Surface(shape = RoundedCornerShape(12.dp), color = ink.copy(alpha = .06f), modifier = Modifier.fillMaxWidth()) {
@@ -343,13 +407,31 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                                 Text(attachment.name, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                                 Text("${attachment.size / 1024} Ko", color = ink.copy(alpha = .6f), fontSize = 11.sp)
                             }
-                            IconButton(onClick = { scope.launch { runCatching { activity.startActivity(vm.openAttachment(attachment, vault, activity)) }.onFailure { Toast.makeText(activity, it.localizedMessage, Toast.LENGTH_LONG).show() } } }) { Icon(AppIcons.OpenInNew, "Ouvrir", tint = ink, modifier = Modifier.size(20.dp)) }
-                            if (editing) IconButton(onClick = { vm.removeAttachment(currentId, vault, attachment, activity) }) { Icon(AppIcons.Delete, "Retirer", tint = ink, modifier = Modifier.size(20.dp)) }
+                            val transferBusy = state.busy || state.pendingAttachmentDownload != null || state.downloadingAttachment != null
+                            IconButton(enabled = !transferBusy, onClick = { scope.launch { runCatching { activity.startActivity(vm.openAttachment(attachment, vault, activity)) }.onFailure { Toast.makeText(activity, it.localizedMessage, Toast.LENGTH_LONG).show() } } }) { Icon(AppIcons.OpenInNew, "Ouvrir", tint = ink, modifier = Modifier.size(20.dp)) }
+                            IconButton(enabled = !transferBusy, onClick = {
+                                if (vault) {
+                                    confirmTitle = "Télécharger hors du coffre ?"
+                                    confirmMessage = "Le fichier sera déchiffré et enregistré dans le dossier choisi. Cette copie ne sera plus protégée par le coffre M3Notes."
+                                    confirmAction = { onDownload(attachment, true) }
+                                } else onDownload(attachment, false)
+                            }) { Icon(AppIcons.Download, "Télécharger ${attachment.name}", tint = ink, modifier = Modifier.size(20.dp)) }
+                            if (editing) IconButton(enabled = !transferBusy, onClick = { vm.removeAttachment(currentId, vault, attachment, activity) }) { Icon(AppIcons.Delete, "Retirer", tint = ink, modifier = Modifier.size(20.dp)) }
                         }
                     }
                 }
             } else if (editing) Text("Enregistre d’abord la note pour ajouter des fichiers.", color = ink.copy(alpha = .6f), style = MaterialTheme.typography.bodySmall)
         }
+    }
+
+    recovery?.let { recovered ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Brouillon retrouvé") },
+            text = { Text("Des modifications non enregistrées ont été retrouvées sur cet appareil. La note enregistrée a pu changer depuis. Que souhaites-tu faire ?") },
+            confirmButton = { TextButton(onClick = { draft = recovered; editing = true; recovery = null }) { Text("Récupérer") } },
+            dismissButton = { TextButton(onClick = { vm.queueDraft(currentId, vault, null); recovery = null }) { Text("Écarter le brouillon") } }
+        )
     }
 
     if (optionsSheet) GlassDialog(haze, onDismiss = { optionsSheet = false }, bottomSheet = true) {
