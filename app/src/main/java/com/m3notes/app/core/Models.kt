@@ -88,7 +88,7 @@ data class NoteDraft(
     val isEmpty: Boolean get() = title.isBlank() && content.isBlank() && checklist.none { it.text.isNotBlank() }
     fun fields(): Map<String, Any?> = mapOf(
         "title" to title.trim(),
-        "content" to if (isChecklist) "" else content.trim(),
+        "content" to if (isChecklist) "" else content,
         "color" to color,
         "labels" to labels,
         "isPinned" to isPinned,

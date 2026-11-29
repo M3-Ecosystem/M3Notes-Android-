@@ -5,7 +5,7 @@ Aucune WebView, aucun jeu NoteSkills, aucune fonctionnalité IA.
 
 ## État
 
-Version de test **0.4.0** — APK d’évaluation non optimisé et non débogable, signé avec la clé de test existante. Lecteur de fichiers et nouveau téléchargement de pièces jointes : à valider sur appareil.
+Version de test **0.4.1** — APK d’évaluation non optimisé et non débogable, signé avec la clé de test existante. Interface du lecteur de fichiers harmonisée avec les notes : à valider sur appareil.
 
 - Package : `com.m3notes.app`
 - Minimum : Android 11 (`minSdk 30`)
@@ -37,7 +37,7 @@ Version de test **0.4.0** — APK d’évaluation non optimisé et non débogabl
 - La purge automatique de la corbeille après sept jours n’est pas planifiée en arrière-plan.
 - La sauvegarde complète charge les fichiers en mémoire : à tester d’abord avec de petits volumes.
 - Les versions 0.1.1, 0.2.0 et 0.2.2 ont été validées par l’utilisateur sur Galaxy A16 ; les nouveautés depuis la 0.3.0 restent à valider sur appareil.
-- L’APK 0.4.0 livré est non optimisé, non débogable et signé avec une clé de test ; il n’est pas destiné au Play Store.
+- L’APK 0.4.1 livré est non optimisé, non débogable et signé avec une clé de test ; il n’est pas destiné au Play Store.
 - Téléchargement des pièces jointes : choix d’un dossier, création d’un nom aléatoire et vérification des identifiants existants ; l’application ne supprime plus la destination en cas d’échec. Certains fournisseurs ne sont pas compatibles et une interruption peut laisser un nouveau fichier incomplet. Aucun système SAF ne garantit un comportement transactionnel universel.
 - Sauvegarde hors ligne : une écriture rejetée ultérieurement par le serveur peut être annulée par Firestore. Les erreurs sont signalées lorsque l’application est active ; ne pas modifier simultanément la même note hors ligne sur plusieurs appareils.
 
@@ -112,3 +112,23 @@ JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=1" ./gradlew :app:assembleOptimized 
 ## Dépôt GitHub
 
 Voir `GITHUB.md` pour les fichiers sensibles, la signature et les commandes de publication. L’archive source exclut la clé privée, `local.properties`, les builds et les APK.
+
+
+## Fonctionnalités 0.5.0
+
+Lecture paginée des fichiers texte jusqu’à 2 Mio (création de note limitée à 256 Kio), coloration de code locale, OCR Latin embarqué, pièce jointe audio, rappel local approximatif et widget-raccourci, import SAF de dossiers comme pièces jointes. Voir `docs/NOTES-0.5.0.md` pour les limites, permissions et précautions du coffre. Les préférences de mode code et les rappels sont locales à l’appareil et ne modifient pas le schéma Web. Ne jamais publier la clé privée `.signing`.
+
+
+## Lecteur vidéo 0.5.1
+
+Lecteurs officiels YouTube, Vimeo, Dailymotion et découverte oEmbed/Open Graph compatible. Restrictions et confidentialité : `docs/NOTES-0.5.1.md`.
+
+
+## Correctif du lecteur 0.5.2
+
+Chargement direct du lecteur avec Referer et nettoyage au mieux des données Web. Consulter `docs/NOTES-0.5.2.md`. La compilation reste universelle par défaut ; l’option `-PgalaxyArm64=true` limite l’APK d’évaluation aux appareils ARM64.
+
+
+## Lecteur depuis les liens 0.5.3
+
+En mode lecture, touche un lien vidéo reconnu pour ouvrir son lecteur en grand ; pour d’autres liens HTTPS, choisis entre l’ouverture normale et la recherche d’un lecteur. Confirmation pour le coffre. Voir `docs/NOTES-0.5.3.md`.

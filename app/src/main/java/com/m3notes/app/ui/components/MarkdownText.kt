@@ -82,11 +82,11 @@ internal fun inline(text: String, color: Color): AnnotatedString = buildAnnotate
 }
 
 @Composable
-private fun PreviewCard(url: String, ink: Color) {
+private fun PreviewCard(url: String, ink: Color, onLink: ((String) -> Unit)? = null) {
     val uri = LocalUriHandler.current
     val preview by produceState<LinkPreview?>(initialValue = null, url) { value = LinkPreviewRepository.get(url) }
     preview?.let { p ->
-        Surface(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { runCatching { uri.openUri(url) } }, shape = RoundedCornerShape(12.dp), color = ink.copy(alpha = .07f)) {
+        Surface(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp).clickable { if (onLink != null) onLink(url) else runCatching { uri.openUri(url) } }, shape = RoundedCornerShape(12.dp), color = ink.copy(alpha = .07f)) {
             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.host, color = ink.copy(alpha = .65f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -103,7 +103,7 @@ private fun PreviewCard(url: String, ink: Color) {
 }
 
 @Composable
-private fun ReadingLine(raw: String, color: Color, scale: Float, previewsEnabled: Boolean, shown: MutableSet<String>) {
+private fun ReadingLine(raw: String, color: Color, scale: Float, previewsEnabled: Boolean, shown: MutableSet<String>, onLink: ((String) -> Unit)?) {
     val uri = LocalUriHandler.current
     val line = raw.trim()
     if (line.isEmpty()) { Spacer(Modifier.height(6.dp)); return }
@@ -127,10 +127,10 @@ private fun ReadingLine(raw: String, color: Color, scale: Float, previewsEnabled
         textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None
     )
     ClickableText(annotated, modifier = if (line.startsWith(">")) Modifier.padding(start = 12.dp) else Modifier, style = style) { offset ->
-        annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { runCatching { uri.openUri(it.item) } }
+        annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { if (onLink != null) onLink(it.item) else runCatching { uri.openUri(it.item) } }
     }
     if (previewsEnabled) annotated.getStringAnnotations("URL", 0, annotated.length).forEach { annotation ->
-        if (shown.size < 5 && shown.add(annotation.item)) PreviewCard(annotation.item, color)
+        if (shown.size < 5 && shown.add(annotation.item)) PreviewCard(annotation.item, color, onLink)
     }
 }
 
@@ -192,7 +192,7 @@ private fun CodeBlock(block: MarkdownBlock.Code, color: Color, scale: Float, sen
 }
 
 @Composable
-private fun ReadingTable(block: MarkdownBlock.Table, color: Color, scale: Float, previewsEnabled: Boolean, shown: MutableSet<String>) {
+private fun ReadingTable(block: MarkdownBlock.Table, color: Color, scale: Float, previewsEnabled: Boolean, shown: MutableSet<String>, onLink: ((String) -> Unit)?) {
     val uri = LocalUriHandler.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         val columns = block.alignments.size
@@ -215,7 +215,7 @@ private fun ReadingTable(block: MarkdownBlock.Table, color: Color, scale: Float,
                                 color = color, fontSize = MaterialTheme.typography.bodyLarge.fontSize * scale,
                                 fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal, textAlign = align
                             )) { offset ->
-                                annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { runCatching { uri.openUri(it.item) } }
+                                annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { if (onLink != null) onLink(it.item) else runCatching { uri.openUri(it.item) } }
                             }
                         }
                     }
@@ -226,13 +226,13 @@ private fun ReadingTable(block: MarkdownBlock.Table, color: Color, scale: Float,
     if (previewsEnabled) block.rows.flatten().forEach { cell ->
         val annotated = inline(cell, color)
         annotated.getStringAnnotations("URL", 0, annotated.length).forEach { annotation ->
-            if (shown.size < 5 && shown.add(annotation.item)) PreviewCard(annotation.item, color)
+            if (shown.size < 5 && shown.add(annotation.item)) PreviewCard(annotation.item, color, onLink)
         }
     }
 }
 
 @Composable
-private fun ReadingCards(block: MarkdownBlock.NumberedCards, color: Color, scale: Float, previewsEnabled: Boolean, shown: MutableSet<String>) {
+private fun ReadingCards(block: MarkdownBlock.NumberedCards, color: Color, scale: Float, previewsEnabled: Boolean, shown: MutableSet<String>, onLink: ((String) -> Unit)?) {
     Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp).border(1.dp, color.copy(alpha = .18f), RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp), color = color.copy(alpha = .025f)) {
         Column {
@@ -246,10 +246,10 @@ private fun ReadingCards(block: MarkdownBlock.NumberedCards, color: Color, scale
                         val title = inline(item.title, color)
                         ClickableText(title, style = MaterialTheme.typography.bodyLarge.copy(color = color, fontWeight = FontWeight.SemiBold,
                             fontSize = MaterialTheme.typography.bodyLarge.fontSize * scale)) { offset ->
-                            title.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { runCatching { uri.openUri(it.item) } }
+                            title.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { if (onLink != null) onLink(it.item) else runCatching { uri.openUri(it.item) } }
                         }
                         Spacer(Modifier.height(6.dp))
-                        item.bodyLines.forEach { ReadingLine(it, color, scale, previewsEnabled, shown) }
+                        item.bodyLines.forEach { ReadingLine(it, color, scale, previewsEnabled, shown, onLink) }
                     }
                 }
             }
@@ -259,16 +259,16 @@ private fun ReadingCards(block: MarkdownBlock.NumberedCards, color: Color, scale
 
 @Composable
 fun MarkdownText(value: String, modifier: Modifier = Modifier, color: Color = LocalContentColor.current, scale: Float = 1f,
-                 previewsEnabled: Boolean = false, cardsEnabled: Boolean = true, sensitive: Boolean = false) {
+                 previewsEnabled: Boolean = false, cardsEnabled: Boolean = true, sensitive: Boolean = false, onLink: ((String) -> Unit)? = null) {
     val blocks = remember(value, cardsEnabled) { parseMarkdown(value, cardsEnabled) }
     val shown = mutableSetOf<String>()
     Column(modifier) {
         blocks.forEach { block -> when (block) {
-            is MarkdownBlock.Line -> ReadingLine(block.text, color, scale, previewsEnabled, shown)
+            is MarkdownBlock.Line -> ReadingLine(block.text, color, scale, previewsEnabled, shown, onLink)
             is MarkdownBlock.Image -> ReadingImage(block, color, sensitive)
             is MarkdownBlock.Code -> CodeBlock(block, color, scale, sensitive)
-            is MarkdownBlock.Table -> ReadingTable(block, color, scale, previewsEnabled, shown)
-            is MarkdownBlock.NumberedCards -> ReadingCards(block, color, scale, previewsEnabled, shown)
+            is MarkdownBlock.Table -> ReadingTable(block, color, scale, previewsEnabled, shown, onLink)
+            is MarkdownBlock.NumberedCards -> ReadingCards(block, color, scale, previewsEnabled, shown, onLink)
         } }
     }
 }

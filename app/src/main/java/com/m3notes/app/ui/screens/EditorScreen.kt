@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -82,11 +83,22 @@ import androidx.core.view.WindowCompat
 import com.m3notes.app.core.Attachment
 import com.m3notes.app.core.ChecklistItem
 import com.m3notes.app.core.NoteDraft
+import com.m3notes.app.reminders.Reminders
+import com.m3notes.app.reader.CodeModeStore
+import com.m3notes.app.reader.colorCode
+import com.m3notes.app.data.OnDeviceOcr
+import com.m3notes.app.data.FolderItem
+import com.m3notes.app.data.FolderScan
+import com.m3notes.app.video.VideoDialog
+import com.m3notes.app.video.knownVideoEmbed
+import com.m3notes.app.video.noteLinkAction
+import com.m3notes.app.video.NoteLinkAction
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassDialog
 import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.MarkdownText
+import com.m3notes.app.ui.components.VoiceNoteDialog
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
 import com.m3notes.app.ui.theme.noteColor
@@ -126,6 +138,10 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val haze = rememberGlassState()
+    val modeStore = remember(activity) { CodeModeStore(activity.applicationContext) }
+    var codeMode by remember(currentId, state.user?.uid, vault) {
+        mutableStateOf(state.user?.uid?.takeIf { currentId != "new" }?.let { modeStore.get(it, currentId, vault) })
+    }
     val readingScale = when (state.readingSize) { "small" -> 0.875f; "large" -> 1.25f; else -> 1f }
     val pageColor = noteEditorColor(draft.color, state.dark)
     val ink = noteInk(draft.color, state.dark)
@@ -146,6 +162,151 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         }
     }
     val dirty = draft != savedDraft
+    var reminderDialog by remember { mutableStateOf(false) }
+    var reminderTime by remember(currentId, state.user?.uid, vault) {
+        mutableStateOf(state.user?.uid?.takeIf { currentId != "new" }?.let { Reminders.get(activity, it, currentId, vault) })
+    }
+    var pendingReminderTime by remember { mutableStateOf<Long?>(null) }
+    fun setReminder(time: Long) {
+        try {
+            val user = vm.state.value.user?.uid ?: error("Compte non connecté")
+            if (vault && vm.state.value.vaultKey == null) error("Coffre verrouillé")
+            Reminders.set(activity, user, currentId, vault, time); reminderTime = time
+            Toast.makeText(activity, "Rappel enregistré sur cet appareil", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) { Toast.makeText(activity, e.localizedMessage ?: "Rappel impossible", Toast.LENGTH_LONG).show() }
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val time = pendingReminderTime; pendingReminderTime = null
+        if (granted && time != null) setReminder(time)
+        else Toast.makeText(activity, "Autorise les notifications pour recevoir le rappel.", Toast.LENGTH_LONG).show()
+    }
+    if (reminderDialog) AlertDialog(onDismissRequest = { reminderDialog = false }, title = { Text("Rappel de la note") },
+        text = { Text((reminderTime?.let { "Rappel actuel : " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(it)) + "\n\n" } ?: "") +
+            "Le rappel reste sur cet appareil et sa notification ne contient ni titre ni texte. L’heure peut être retardée par les économies de batterie. Active les notifications dans les paramètres si nécessaire.") },
+        confirmButton = { TextButton(onClick = {
+            reminderDialog = false
+            val calendar = java.util.Calendar.getInstance().apply { timeInMillis = maxOf(reminderTime ?: 0L, System.currentTimeMillis() + 60_000) }
+            android.app.DatePickerDialog(activity, { _, year, month, day ->
+                android.app.TimePickerDialog(activity, { _, hour, minute ->
+                    calendar.set(year, month, day, hour, minute, 0); calendar.set(java.util.Calendar.MILLISECOND, 0)
+                    val time = calendar.timeInMillis
+                    if (time <= System.currentTimeMillis()) Toast.makeText(activity, "Choisis une date future", Toast.LENGTH_LONG).show()
+                    else if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(activity, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        pendingReminderTime = time; notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else setReminder(time)
+                }, calendar.get(java.util.Calendar.HOUR_OF_DAY), calendar.get(java.util.Calendar.MINUTE), true).show()
+            }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH)).show()
+        }) { Text("Choisir date et heure") } },
+        dismissButton = { androidx.compose.foundation.layout.Row {
+            if (reminderTime != null) TextButton(onClick = { state.user?.uid?.let { Reminders.cancel(activity, it, currentId, vault) }; reminderTime = null; reminderDialog = false }) { Text("Supprimer") }
+            TextButton(onClick = { reminderDialog = false }) { Text("Fermer") }
+        } })
+    var videoUrl by remember(currentId, vault) { mutableStateOf<String?>(null) }
+    var linkChoice by remember(currentId, vault) { mutableStateOf<String?>(null) }
+    fun openLinkExternal(link: String) {
+        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+            .onFailure { Toast.makeText(activity, "Impossible d’ouvrir ce lien", Toast.LENGTH_LONG).show() }
+    }
+    fun onNoteLink(link: String) {
+        when (noteLinkAction(link, vault)) {
+            NoteLinkAction.PLAYER -> videoUrl = link
+            NoteLinkAction.CHOOSE -> linkChoice = link
+            NoteLinkAction.EXTERNAL -> openLinkExternal(link)
+        }
+    }
+    linkChoice?.let { link ->
+        val known = knownVideoEmbed(link) != null
+        if (!vault || state.vaultKey != null) AlertDialog(onDismissRequest = { linkChoice = null },
+            title = { Text(if (known) "Ouvrir la vidéo du coffre ?" else "Ouvrir ce lien") },
+            text = { Text(if (vault) "Le site peut recevoir ton adresse IP et le lien choisi. Les autres informations de la note ne sont pas envoyées par le lecteur." else "Tu peux ouvrir le lien normalement ou chercher un lecteur vidéo compatible.") },
+            confirmButton = { TextButton(onClick = { linkChoice = null; videoUrl = link }) { Text(if (known) "Charger la vidéo" else "Chercher vidéo") } },
+            dismissButton = { Row {
+                TextButton(onClick = { linkChoice = null; openLinkExternal(link) }) { Text("Ouvrir ailleurs") }
+                TextButton(onClick = { linkChoice = null }) { Text("Annuler") }
+            } })
+    }
+    videoUrl?.let { selected ->
+        if (!vault || state.vaultKey != null) VideoDialog(activity, draft.content, vault, initialUrl = selected, autoResolve = true) { videoUrl = null }
+    }
+    LaunchedEffect(state.vaultKey, state.user?.uid) { if (vault && state.vaultKey == null) { videoUrl = null; linkChoice = null } }
+    var showVoice by remember { mutableStateOf(false) }
+    var playback by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var playingId by remember { mutableStateOf<String?>(null) }
+    var playbackUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    fun cleanPlaybackFile() {
+        val uri = playbackUri; playbackUri = null
+        if (vault && uri?.authority == "${activity.packageName}.files" && uri.pathSegments.firstOrNull() == "vault") {
+            val name = uri.lastPathSegment.orEmpty()
+            val dir = java.io.File(activity.cacheDir, "vault-open")
+            val target = java.io.File(dir, name)
+            if (target.parentFile?.canonicalFile == dir.canonicalFile) target.delete()
+        }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) showVoice = true else Toast.makeText(activity, "Accès au microphone refusé", Toast.LENGTH_LONG).show()
+    }
+    DisposableEffect(Unit) { onDispose { runCatching { playback?.release() }; playback = null; cleanPlaybackFile() } }
+    LaunchedEffect(state.vaultKey, state.user?.uid) {
+        if (vault && state.vaultKey == null) { showVoice = false; runCatching { playback?.release() }; playback = null; playingId = null; cleanPlaybackFile() }
+    }
+    if (showVoice && currentId != "new" && (!vault || state.vaultKey != null)) {
+        VoiceNoteDialog(activity, vault, onClose = { showVoice = false }) { uri, name, size ->
+            vm.attachVoice(currentId, vault, uri, name, size, activity)
+        }
+    }
+    var folderPreview by remember { mutableStateOf<List<FolderItem>?>(null) }
+    var folderBusy by remember { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch {
+            folderBusy = true
+            try { folderPreview = FolderScan.collect(activity, uri) }
+            catch (e: Exception) { Toast.makeText(activity, e.localizedMessage ?: "Dossier illisible", Toast.LENGTH_LONG).show() }
+            finally { folderBusy = false }
+        }
+    }
+    folderPreview?.let { files ->
+        AlertDialog(onDismissRequest = { folderPreview = null }, title = { Text("Ajouter ${files.size} fichier(s) ?") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 300.dp)) {
+                Text("Les fichiers seront envoyés sur Google Drive et liés à cette note. Internet est nécessaire. Évite de modifier simultanément les pièces jointes de cette note sur un autre appareil : les listes pourraient se remplacer. Une interruption peut laisser des fichiers sans lien dans Drive.")
+                files.forEach { Text("• ${it.path}", style = MaterialTheme.typography.bodySmall) }
+            } },
+            confirmButton = { TextButton(enabled = files.isNotEmpty() && !state.busy && (!vault || state.vaultKey != null), onClick = {
+                folderPreview = null; vm.attachFolderFiles(currentId, vault, files, activity)
+            }) { Text("Ajouter") } },
+            dismissButton = { TextButton(onClick = { folderPreview = null }) { Text("Annuler") } })
+    }
+    var ocrText by remember { mutableStateOf<String?>(null) }
+    var ocrBusy by remember { mutableStateOf(false) }
+    val ocrPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val user = state.user?.uid; val vaultKey = state.vaultKey
+            ocrBusy = true
+            try {
+                val result = OnDeviceOcr.recognize(activity.applicationContext, uri)
+                if (vm.state.value.user?.uid == user && (!vault || vm.state.value.vaultKey === vaultKey && vaultKey != null)) ocrText = result
+            } catch (e: Exception) {
+                Toast.makeText(activity, e.localizedMessage ?: "Reconnaissance impossible", Toast.LENGTH_LONG).show()
+            } finally { ocrBusy = false }
+        }
+    }
+    LaunchedEffect(state.vaultKey, state.user?.uid) { if (vault && state.vaultKey == null) ocrText = null }
+    if (ocrText != null && (!vault || state.vaultKey != null)) {
+        AlertDialog(onDismissRequest = { ocrText = null }, title = { Text("Texte reconnu") },
+            text = { OutlinedTextField(value = ocrText.orEmpty(), onValueChange = { ocrText = it },
+                label = { Text("Vérifie et corrige le texte") }, modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) },
+            confirmButton = { TextButton(onClick = {
+                val recognized = ocrText.orEmpty()
+                val combined = draft.content + (if (recognized.isNotEmpty() && draft.content.isNotEmpty() && !draft.content.endsWith("\n")) "\n\n" else "") + recognized
+                if (combined.toByteArray(Charsets.UTF_8).size > 256 * 1024) {
+                    Toast.makeText(activity, "Texte trop volumineux : limite de 256 Ko après ajout.", Toast.LENGTH_LONG).show()
+                } else {
+                    if (recognized.isNotEmpty()) draft = draft.copy(content = combined)
+                    ocrText = null
+                    editing = true
+                }
+            }) { Text("Ajouter à la note") } },
+            dismissButton = { TextButton(onClick = { ocrText = null }) { Text("Annuler") } })
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty() && currentId != "new") vm.attachFiles(currentId, vault, uris, activity)
     }
@@ -180,6 +341,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
 
     fun persist(next: NoteDraft = draft, after: (String) -> Unit = {}) {
         if (saving) return
+        if (vm.state.value.busy) { saveError = "Attends la fin de l’opération sur les pièces jointes avant d’enregistrer."; return }
         if (next.isEmpty && currentId == "new") { after(currentId); return }
         saving = true; saveError = null
         scope.launch {
@@ -271,11 +433,32 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                         IconButton(onClick = { menu = true }) { Icon(AppIcons.MoreVert, "Menu") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(12.dp)) {
                             if (!editing) {
+                                if (currentId != "new") {
+                                    DropdownMenuItem(text = { Text("Lecture Markdown" + if (codeMode == null) " ✓" else "") }, onClick = {
+                                        state.user?.uid?.let { modeStore.put(it, currentId, vault, null) }; codeMode = null; menu = false
+                                    })
+                                    listOf("code" to "Code générique", "kt" to "Code Kotlin", "html" to "Code HTML", "py" to "Code Python", "js" to "Code JavaScript", "ts" to "Code TypeScript", "java" to "Code Java", "json" to "Code JSON", "css" to "Code CSS", "xml" to "Code XML", "sql" to "Code SQL", "sh" to "Code Shell").forEach { (value, label) ->
+                                        DropdownMenuItem(text = { Text(label + if (codeMode == value) " ✓" else "") }, onClick = {
+                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, value) }; codeMode = value; menu = false
+                                        })
+                                    }
+                                }
                                 DropdownMenuItem(text = { Text("Texte : petit" + if (state.readingSize == "small") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("small") })
                                 DropdownMenuItem(text = { Text("Texte : normal" + if (state.readingSize == "normal") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("normal") })
                                 DropdownMenuItem(text = { Text("Texte : grand" + if (state.readingSize == "large") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("large") })
                                 DropdownMenuItem(text = { Text(if (state.numberedCards) "Sections numérotées : affichage classique" else "Sections numérotées : affichage en cadre") }, onClick = { menu = false; vm.setNumberedCards(!state.numberedCards) })
                             }
+                            if (currentId != "new") DropdownMenuItem(text = { Text("Rappel de la note") }, onClick = { menu = false; reminderDialog = true })
+                            if (currentId != "new") DropdownMenuItem(text = { Text("Enregistrer une note vocale") },
+                                enabled = !state.busy && !saving, leadingIcon = { Icon(AppIcons.FileText, null) }, onClick = {
+                                    menu = false
+                                    if (androidx.core.content.ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) showVoice = true
+                                    else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                                })
+                            if (currentId != "new") DropdownMenuItem(text = { Text(if (folderBusy) "Lecture du dossier…" else "Ajouter un dossier") },
+                                enabled = !folderBusy && !state.busy && !saving, leadingIcon = { Icon(AppIcons.Folder, null) }, onClick = { menu = false; folderPicker.launch(null) })
+                            if (!draft.isChecklist) DropdownMenuItem(text = { Text(if (ocrBusy) "Reconnaissance en cours…" else "Extraire le texte d’une image") },
+                                enabled = !ocrBusy, leadingIcon = { Icon(AppIcons.Image, null) }, onClick = { menu = false; ocrPicker.launch(arrayOf("image/*")) })
                             DropdownMenuItem(text = { Text("Partager") }, leadingIcon = { Icon(AppIcons.Share, null) }, onClick = { menu = false; share() })
                             if (note != null && !vault) {
                                 DropdownMenuItem(text = { Text("Historique") }, leadingIcon = { Icon(AppIcons.History, null) }, onClick = { menu = false; historyDialog = true })
@@ -385,7 +568,16 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     decorationBox = { inner -> Box { if (draft.content.isEmpty()) Text("Note", color = ink.copy(alpha = .38f)); inner() } }
                 )
             } else {
-                MarkdownText(draft.content, Modifier.fillMaxWidth().heightIn(min = 160.dp).padding(top = 8.dp), color = ink, scale = readingScale, previewsEnabled = !vault, cardsEnabled = state.numberedCards, sensitive = vault)
+                if (codeMode != null) {
+                    val code = remember(draft.content, state.dark, codeMode) { colorCode(draft.content, state.dark, codeMode ?: "code") }
+                    Text("Code · ${codeMode.orEmpty().uppercase()}", color = ink.copy(alpha = .65f), fontSize = 12.sp)
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        Text(code, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = ink,
+                            fontSize = MaterialTheme.typography.bodyLarge.fontSize * readingScale, softWrap = false)
+                    }
+                } else {
+                    MarkdownText(draft.content, Modifier.fillMaxWidth().heightIn(min = 160.dp).padding(top = 8.dp), color = ink, scale = readingScale, previewsEnabled = !vault, cardsEnabled = state.numberedCards, sensitive = vault, onLink = ::onNoteLink)
+                }
             }
             if (currentId != "new") {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -408,6 +600,27 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                                 Text("${attachment.size / 1024} Ko", color = ink.copy(alpha = .6f), fontSize = 11.sp)
                             }
                             val transferBusy = state.busy || state.pendingAttachmentDownload != null || state.downloadingAttachment != null
+                            if (attachment.mimeType.startsWith("audio/")) TextButton(enabled = !transferBusy, onClick = {
+                                if (playingId == attachment.driveFileId) { runCatching { playback?.release() }; playback = null; playingId = null; cleanPlaybackFile() }
+                                else scope.launch {
+                                    try {
+                                        runCatching { playback?.release() }; playback = null; playingId = null; cleanPlaybackFile()
+                                        val key = state.vaultKey
+                                        val playUri = vm.openAttachment(attachment, vault, activity).data ?: error("Audio indisponible")
+                                        playbackUri = playUri
+                                        if (vault && (key == null || vm.state.value.vaultKey !== key)) error("Coffre verrouillé")
+                                        val player = android.media.MediaPlayer()
+                                        playback = player; playingId = attachment.driveFileId
+                                        player.setDataSource(activity, playUri)
+                                        player.setOnCompletionListener { runCatching { it.release() }; playback = null; playingId = null; cleanPlaybackFile() }
+                                        player.setOnErrorListener { mp, _, _ -> runCatching { mp.release() }; playback = null; playingId = null; cleanPlaybackFile(); true }
+                                        player.setOnPreparedListener { it.start() }; player.prepareAsync()
+                                    } catch (e: Exception) {
+                                        runCatching { playback?.release() }; playback = null; playingId = null; cleanPlaybackFile()
+                                        Toast.makeText(activity, e.localizedMessage ?: "Lecture impossible", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }) { Text(if (playingId == attachment.driveFileId) "Arrêter" else "Lire", fontSize = 12.sp) }
                             IconButton(enabled = !transferBusy, onClick = { scope.launch { runCatching { activity.startActivity(vm.openAttachment(attachment, vault, activity)) }.onFailure { Toast.makeText(activity, it.localizedMessage, Toast.LENGTH_LONG).show() } } }) { Icon(AppIcons.OpenInNew, "Ouvrir", tint = ink, modifier = Modifier.size(20.dp)) }
                             IconButton(enabled = !transferBusy, onClick = {
                                 if (vault) {

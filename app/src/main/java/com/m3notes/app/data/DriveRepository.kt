@@ -63,7 +63,7 @@ class DriveRepository(private val context: Context) {
             .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable")
             .header("Authorization", "Bearer $token")
             .header("X-Upload-Content-Type", contentType)
-            .header("X-Upload-Content-Length", length.toString())
+            .apply { if (length > 0) header("X-Upload-Content-Length", length.toString()) }
             .post(metadata.toString().toRequestBody(jsonType))
             .build()
         client.newCall(request).execute().use { response ->
@@ -72,17 +72,15 @@ class DriveRepository(private val context: Context) {
         }
     }
 
-    private fun put(token: String, session: String, body: RequestBody) {
+    private fun put(token: String, session: String, body: RequestBody): String {
         val request = Request.Builder().url(session).header("Authorization", "Bearer $token").put(body).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw driveError(response.body?.string(), response.code)
             val json = JSONObject(response.body?.string() ?: "{}")
             if (json.optString("id").isBlank()) error("Identifiant Drive absent")
-            lastUploadedId = json.getString("id")
+            return json.getString("id")
         }
     }
-
-    private var lastUploadedId: String = ""
 
     suspend fun upload(token: String, file: LocalFile, noteId: String?, vaultKey: SecretKeySpec? = null): Attachment = withContext(Dispatchers.IO) {
         val encrypted = vaultKey != null
@@ -111,8 +109,8 @@ class DriveRepository(private val context: Context) {
                     }
                 }
             }
-            put(token, session, body)
-            Attachment(lastUploadedId, file.name, file.mimeType, file.size, file.relativePath)
+            val uploadedId = put(token, session, body)
+            Attachment(uploadedId, file.name, file.mimeType, file.size, file.relativePath)
         } finally {
             temp?.delete()
         }
@@ -137,7 +135,6 @@ class DriveRepository(private val context: Context) {
             .put("appProperties", JSONObject().put("m3notes", "attachment"))
         val session = initSession(token, metadata, mimeType, bytes.size.toLong())
         put(token, session, bytes.toRequestBody(mimeType.toMediaTypeOrNull()))
-        lastUploadedId
     }
 
     suspend fun delete(token: String, fileId: String) = withContext(Dispatchers.IO) {
@@ -246,7 +243,7 @@ class DriveRepository(private val context: Context) {
         val target = File(directory, "${UUID.randomUUID()}_$safeName")
         val request = Request.Builder().url("https://www.googleapis.com/drive/v3/files/${attachment.driveFileId}?alt=media")
             .header("Authorization", "Bearer $token").get().build()
-        client.newCall(request).execute().use { response ->
+        try { client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw driveError(response.body?.string(), response.code)
             val input = response.body?.byteStream() ?: error("Fichier vide")
             if (vaultKey != null) {
@@ -264,6 +261,7 @@ class DriveRepository(private val context: Context) {
                 input.use { source -> FileOutputStream(target).use { source.copyTo(it) } }
             }
         }
+        } catch (e: Exception) { target.delete(); throw e }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", target)
         Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, attachment.mimeType)

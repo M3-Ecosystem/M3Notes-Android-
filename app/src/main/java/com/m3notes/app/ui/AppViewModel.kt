@@ -22,6 +22,7 @@ import com.m3notes.app.core.NoteDraft
 import com.m3notes.app.data.BackupRepository
 import com.m3notes.app.data.DriveRepository
 import com.m3notes.app.data.DraftStore
+import com.m3notes.app.data.FolderItem
 import com.m3notes.app.data.NotesRepository
 import com.m3notes.app.data.VaultRepository
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.crypto.spec.SecretKeySpec
 
-private val Application.dataStore by preferencesDataStore("m3notes-settings")
+internal val Application.dataStore by preferencesDataStore("m3notes-settings")
 private val THEME = stringPreferencesKey("theme_mode")
 private val READING_SIZE = stringPreferencesKey("reading_size")
 private val NUMBERED_CARDS = booleanPreferencesKey("numbered_cards")
@@ -379,6 +380,62 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             message("${added.size} fichier(s) ajouté(s)")
         }.onFailure { message(it.localizedMessage ?: "Ajout impossible") }
         _state.update { it.copy(busy = false) }
+    }
+
+    /** Recordings are attached only after confirmation; temporary source stays private. */
+    suspend fun attachVoice(noteId: String, vault: Boolean, uri: Uri, name: String, size: Long, activity: Activity) {
+        check(!state.value.busy && state.value.downloadingAttachment == null) { "Une opération est déjà en cours" }
+        val user = state.value.user?.uid ?: error("Compte non connecté")
+        val key = if (vault) state.value.vaultKey ?: error("Coffre verrouillé") else null
+        val original = (if (vault) state.value.vaultNotes else state.value.notes).find { it.id == noteId } ?: error("Note introuvable")
+        _state.update { it.copy(busy = true) }
+        var uploaded = false
+        try {
+            val token = driveAuth.token(activity)
+            if (state.value.user?.uid != user || (vault && state.value.vaultKey !== key)) error("Compte ou coffre modifié")
+            val local = DriveRepository.LocalFile(uri, name, "audio/mp4", size)
+            val attachment = drive.upload(token, local, noteId, key)
+            uploaded = true
+            if (state.value.user?.uid != user || (vault && state.value.vaultKey !== key)) error("Compte ou coffre modifié")
+            val next = original.attachments + attachment
+            if (vault) vaultRepo.updateAttachmentsAwait(noteId, key!!, next, onError) else notesRepo.appendAttachmentAwait(noteId, attachment, onError)
+            message("Note vocale ajoutée")
+        } catch (e: Exception) {
+            if (uploaded) throw IllegalStateException((e.localizedMessage ?: "Enregistrement impossible") + ". Le fichier peut rester sans lien dans Drive ; vérifie avant de réessayer.", e)
+            throw e
+        } finally { _state.update { it.copy(busy = false) } }
+    }
+
+    /** Upload one item at a time, persisting each before starting the next. */
+    internal fun attachFolderFiles(noteId: String, vault: Boolean, files: List<FolderItem>, activity: Activity) = viewModelScope.launch {
+        if (state.value.busy || state.value.downloadingAttachment != null) { message("Une opération est déjà en cours"); return@launch }
+        val user = state.value.user?.uid ?: run { message("Compte non connecté"); return@launch }
+        val key = if (vault) state.value.vaultKey ?: run { message("Coffre verrouillé"); return@launch } else null
+        val original = (if (vault) state.value.vaultNotes else state.value.notes).find { it.id == noteId }
+            ?: run { message("Note introuvable"); return@launch }
+        _state.update { it.copy(busy = true) }
+        var count = 0
+        var orphan = false
+        try {
+            val token = driveAuth.token(activity)
+            var attachments = original.attachments
+            for (file in files) {
+                currentCoroutineContext().ensureActive()
+                if (state.value.user?.uid != user || (vault && state.value.vaultKey !== key)) error("Compte ou coffre modifié")
+                val local = drive.describe(file.uri).copy(relativePath = file.path)
+                val added = drive.upload(token, local, noteId, key)
+                orphan = true
+                if (state.value.user?.uid != user || (vault && state.value.vaultKey !== key)) error("Compte ou coffre modifié après l’envoi")
+                val next = attachments + added
+                if (vault) vaultRepo.updateAttachmentsAwait(noteId, key!!, next, onError)
+                else notesRepo.appendAttachmentAwait(noteId, added, onError)
+                orphan = false; attachments = next; count++
+            }
+            message("$count fichier(s) ajouté(s) à la note")
+        } catch (e: Exception) {
+            message("Import arrêté : $count fichier(s) ajouté(s). ${e.localizedMessage ?: "Erreur"}" +
+                if (orphan) " Un fichier envoyé peut rester sans lien dans Drive." else "")
+        } finally { _state.update { it.copy(busy = false) } }
     }
 
     fun removeAttachment(noteId: String, vault: Boolean, attachment: Attachment, activity: Activity) = viewModelScope.launch {

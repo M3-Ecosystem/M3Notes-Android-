@@ -1,4 +1,24 @@
+# 0.5.3 — lecteur depuis les liens
+
+Ouverture des vidéos compatibles directement depuis la note dans un lecteur en grand, suppression de l’ancienne entrée de menu. Voir `docs/NOTES-0.5.3.md`.
+
+# 0.5.2 — correctif vidéo expérimental
+
+Chargement direct du lecteur intégré, stockage Web et indicateurs d’erreur ; à tester sur appareil. Voir `docs/NOTES-0.5.2.md`.
+
+# 0.5.1 — évaluation
+
+Lecteur intégré de liens vidéo YouTube et autres sites compatibles, activé au clic ; voir `docs/NOTES-0.5.1.md`.
+
+# 0.5.0 — évaluation
+
+Lecteur texte paginé, mode code local, OCR Latin embarqué, audio, rappels locaux, widget-raccourci et import de dossier comme pièces jointes. Voir `docs/NOTES-0.5.0.md`.
+
 # Changelog Android
+
+## 0.4.1 — versionCode 12
+- Harmonisation visuelle du lecteur de fichiers avec les notes : titre, barre de retour, actions et thème choisi.
+- Aucun rendu HTML ajouté ; comportement de lecture et création de notes inchangé. À vérifier sur appareil.
 
 ## 0.4.0 — versionCode 11
 - Lecteur local Markdown, texte/code coloré, PDF et images ; intégration Ouvrir avec et Partager.

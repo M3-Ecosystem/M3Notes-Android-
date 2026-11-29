@@ -64,7 +64,7 @@ class NotesRepository(private val db: FirebaseFirestore) {
         val batch = db.batch()
         val changed = original.historyFields() != (original.toDraft().let {
             original.copy(
-                title = draft.title.trim(), content = if (draft.isChecklist) "" else draft.content.trim(),
+                title = draft.title.trim(), content = if (draft.isChecklist) "" else draft.content,
                 color = draft.color, labels = draft.labels, isPinned = draft.isPinned,
                 isFavorite = draft.isFavorite, isArchived = draft.isArchived,
                 isChecklist = draft.isChecklist,
@@ -105,7 +105,7 @@ class NotesRepository(private val db: FirebaseFirestore) {
         val ref = notes.document(original.id)
         val batch = db.batch()
         val next = original.copy(
-            title = draft.title.trim(), content = if (draft.isChecklist) "" else draft.content.trim(),
+            title = draft.title.trim(), content = if (draft.isChecklist) "" else draft.content,
             color = draft.color, labels = draft.labels, isPinned = draft.isPinned,
             isFavorite = draft.isFavorite, isArchived = draft.isArchived,
             isChecklist = draft.isChecklist,
@@ -118,6 +118,12 @@ class NotesRepository(private val db: FirebaseFirestore) {
         batch.update(ref, draft.fields() + ("updatedAt" to now))
         awaitLocalWrite(ref, now, onSyncError) { batch.commit() }
         return original.id
+    }
+
+    /** Firestore arrayUnion avoids replacing another device's newly added attachment. */
+    suspend fun appendAttachmentAwait(noteId: String, attachment: Attachment, onSyncError: (String) -> Unit) {
+        val ref = notes.document(noteId); val now = nextLocalWriteTimestamp()
+        awaitLocalWrite(ref, now, onSyncError) { ref.update(mapOf("attachments" to FieldValue.arrayUnion(attachment.toMap()), "updatedAt" to now)) }
     }
 
     fun update(noteId: String, fields: Map<String, Any?>, touch: Boolean = true, onError: (String) -> Unit) {
