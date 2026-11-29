@@ -1,5 +1,11 @@
 # Changelog Android
 
+## 0.4.0 — versionCode 11
+- Lecteur local Markdown, texte/code coloré, PDF et images ; intégration Ouvrir avec et Partager.
+- Création explicite de note depuis aperçu ; pièces jointes via Google Drive.
+- Téléchargement dans un dossier avec nom unique et sans suppression du document du fournisseur.
+- Tests sur appareil requis ; voir docs/release-notes-0.4.0.md.
+
 ## 0.3.4 — versionCode 10
 - Images Markdown HTTPS seules sur leur ligne : affichage en lecture, chargement manuel dans le coffre, nouvel essai si indisponible.
 - APK d’évaluation non optimisé et non débogable ; mise en page à valider sur appareil.

@@ -407,13 +407,9 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         if (vault && current.vaultKey == null) { message("Déverrouille d’abord le coffre"); return null }
         if (attachment.driveFileId.isBlank()) { message("Fichier Drive introuvable"); return null }
-        val mime = attachment.mimeType.takeIf { it.matches(Regex("[A-Za-z0-9!#$&^_.+\\-]+/[A-Za-z0-9!#$&^_.+\\-]+")) } ?: "application/octet-stream"
-        val filename = attachment.name.replace(Regex("[/\\\\\u0000-\u001f]"), "_").trim().take(180).ifBlank { "m3notes-fichier" }
         _state.update { it.copy(pendingAttachmentDownload = PendingAttachmentDownload(attachment, vault, user)) }
-        return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = mime
-            putExtra(Intent.EXTRA_TITLE, filename)
+        return Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
     }
 
@@ -426,7 +422,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val request = state.value.pendingAttachmentDownload
         _state.update { it.copy(pendingAttachmentDownload = null) }
         if (request == null) {
-            if (uri != null) message("Téléchargement interrompu : vérifie si un fichier vide a été créé dans le dossier choisi")
+            if (uri != null) message("Téléchargement interrompu : aucun dossier utilisé")
             return
         }
         if (uri == null) return // Picker cancelled: no document was selected.
@@ -438,12 +434,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 val token = driveAuth.token(activity)
                 currentCoroutineContext().ensureActive()
                 if (state.value.user?.uid != request.userId || (request.vault && state.value.vaultKey !== key)) error("Le compte ou le coffre a changé")
-                drive.downloadToDocument(token, request.attachment, uri, key) { phase -> _state.update { it.copy(downloadStatus = phase) } }
+                drive.downloadToFolder(token, request.attachment, uri, key) { phase -> _state.update { it.copy(downloadStatus = phase) } }
                 currentCoroutineContext().ensureActive()
                 message("Fichier enregistré dans l’emplacement choisi")
             } catch (error: Throwable) {
-                // CREATE_DOCUMENT may already have made an empty or partial file.
-                val removed = withContext(NonCancellable + Dispatchers.IO) { drive.deleteCreatedDocument(uri) }
                 if (error is Error) throw error
                 val cancelled = error is CancellationException || !currentCoroutineContext().isActive
                 val integrityError = generateSequence(error) { it.cause }.any { it is javax.crypto.AEADBadTagException }
@@ -452,7 +446,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     integrityError -> "Impossible de vérifier l’intégrité du fichier du coffre"
                     else -> "Téléchargement impossible : ${error.localizedMessage ?: "erreur inconnue"}"
                 }
-                message(reason + if (!removed) ". Un fichier vide ou incomplet peut rester dans le dossier choisi ; vérifie-le." else "")
+                message(reason + ". Un nouveau fichier vide ou incomplet peut rester dans le dossier choisi ; vérifie-le.")
             } finally {
                 _state.update { it.copy(downloadingAttachment = null, downloadStatus = null) }
             }

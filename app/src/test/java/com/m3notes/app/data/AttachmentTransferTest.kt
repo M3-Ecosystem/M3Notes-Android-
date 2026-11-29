@@ -15,6 +15,20 @@ class AttachmentTransferTest {
 
     private fun temporaryFile() = Files.createTempFile("m3notes-test-", ".tmp").toFile()
 
+    @Test fun existingDocumentIdIsRejectedBeforeWriting() {
+        val ids = setOf("existing", "other")
+        assertTrue(runCatching { AttachmentTransfer.requireFreshId(ids, "existing") }.isFailure)
+        assertTrue(runCatching { AttachmentTransfer.requireFreshId(ids, "") }.isFailure)
+        assertTrue(runCatching { AttachmentTransfer.requireFreshId(ids, "new") }.isSuccess)
+    }
+
+    @Test fun exportNameIsUniqueAndDoesNotPermitPaths() {
+        val suffix = "0123456789abcdef0123456789abcdef"
+        assertEquals("rapport-m3notes-$suffix.pdf", AttachmentTransfer.newName("rapport.pdf", suffix))
+        assertTrue(AttachmentTransfer.newName("../test.txt", suffix).contains("_"))
+        assertTrue(runCatching { AttachmentTransfer.newName("x", "bad") }.isFailure)
+    }
+
     @Test fun stagesPlainFileWithoutModifyingItsBytes() {
         val file = temporaryFile()
         try {

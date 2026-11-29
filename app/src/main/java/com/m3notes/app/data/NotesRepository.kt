@@ -19,13 +19,6 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 class NotesRepository(private val db: FirebaseFirestore) {
-    init {
-        db.firestoreSettings = FirebaseFirestoreSettings.Builder()
-            .setPersistenceEnabled(true)
-            .setCacheSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
-            .build()
-    }
-
     private val notes get() = db.collection("notes")
 
     fun observe(userId: String): Flow<List<Note>> = callbackFlow {
@@ -85,6 +78,16 @@ class NotesRepository(private val db: FirebaseFirestore) {
         batch.update(ref, draft.fields() + ("updatedAt" to Timestamp.now()))
         batch.commit().addOnFailureListener { onError(it.localizedMessage ?: "Enregistrement impossible") }
         return original.id
+    }
+
+    /** Imports preserve leading/trailing whitespace; they do not use the editor's trimmed fields. */
+    suspend fun saveImportedAwait(userId: String, draft: NoteDraft, onSyncError: (String) -> Unit): String {
+        val ref = notes.document()
+        val now = nextLocalWriteTimestamp()
+        val data = draft.fields() + mapOf("content" to draft.content, "userId" to userId, "isVault" to false,
+            "isDeleted" to false, "deletedAt" to null, "createdAt" to now, "updatedAt" to now)
+        awaitLocalWrite(ref, now, onSyncError) { ref.set(data) }
+        return ref.id
     }
 
     /** Returns once the write is visible locally; server errors are reported asynchronously. */

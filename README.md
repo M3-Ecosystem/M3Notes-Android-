@@ -5,7 +5,7 @@ Aucune WebView, aucun jeu NoteSkills, aucune fonctionnalité IA.
 
 ## État
 
-Version de test **0.3.4** — APK d’évaluation non optimisé et non débogable, signé avec la clé de test existante. Images Markdown HTTPS en lecture : chargement manuel dans le coffre. À valider sur appareil.
+Version de test **0.4.0** — APK d’évaluation non optimisé et non débogable, signé avec la clé de test existante. Lecteur de fichiers et nouveau téléchargement de pièces jointes : à valider sur appareil.
 
 - Package : `com.m3notes.app`
 - Minimum : Android 11 (`minSdk 30`)
@@ -24,7 +24,7 @@ Version de test **0.3.4** — APK d’évaluation non optimisé et non débogabl
 - Images Markdown HTTPS seules sur leur ligne : chargement automatique dans les notes ordinaires, manuel dans le coffre, avec limites de taille et aucune persistance des images téléchargées par cette fonction.
 - Coffre compatible avec le format web v1 : PBKDF2-HMAC-SHA256 250 000 itérations, AES-256-GCM.
 - Pièces jointes Google Drive avec le scope limité `drive.file`, ouverture via FileProvider et téléchargement dans un emplacement choisi. Export du coffre en clair avec avertissement et vérification AES-GCM.
-- Partage Android entrant/sortant de texte.
+- Partage Android entrant/sortant de texte ; lecteur local de Markdown, texte et code (256 Ko), PDF et images, et envoi de fichiers vers une note comme pièce jointe après confirmation. Les formats Office ne sont pas affichés directement.
 - Exports JSON, Markdown, texte, PDF natif, en-tête du coffre.
 - Sauvegarde complète Firestore + Drive et restauration avec garde-fou sur les métadonnées du coffre.
 - Thèmes clair papier et sombre AMOLED : mode téléphone par défaut, avec choix manuel.
@@ -37,8 +37,8 @@ Version de test **0.3.4** — APK d’évaluation non optimisé et non débogabl
 - La purge automatique de la corbeille après sept jours n’est pas planifiée en arrière-plan.
 - La sauvegarde complète charge les fichiers en mémoire : à tester d’abord avec de petits volumes.
 - Les versions 0.1.1, 0.2.0 et 0.2.2 ont été validées par l’utilisateur sur Galaxy A16 ; les nouveautés depuis la 0.3.0 restent à valider sur appareil.
-- L’APK 0.3.4 livré est non optimisé, non débogable et signé avec une clé de test ; il n’est pas destiné au Play Store.
-- Téléchargement des pièces jointes : ne pas sélectionner ou remplacer un fichier existant. En cas d’échec, l’application essaie de supprimer le document retourné par le sélecteur ; selon le fournisseur il pourrait s’agir d’un fichier préexistant. Éviter cette fonction avec des fichiers importants en attendant un correctif.
+- L’APK 0.4.0 livré est non optimisé, non débogable et signé avec une clé de test ; il n’est pas destiné au Play Store.
+- Téléchargement des pièces jointes : choix d’un dossier, création d’un nom aléatoire et vérification des identifiants existants ; l’application ne supprime plus la destination en cas d’échec. Certains fournisseurs ne sont pas compatibles et une interruption peut laisser un nouveau fichier incomplet. Aucun système SAF ne garantit un comportement transactionnel universel.
 - Sauvegarde hors ligne : une écriture rejetée ultérieurement par le serveur peut être annulée par Firestore. Les erreurs sont signalées lorsque l’application est active ; ne pas modifier simultanément la même note hors ligne sur plusieurs appareils.
 
 ## Empreintes SHA de test

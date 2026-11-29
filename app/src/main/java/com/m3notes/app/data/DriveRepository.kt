@@ -185,7 +185,7 @@ class DriveRepository(private val context: Context) {
     fun cancelAttachmentDownload() { activeAttachmentDownload?.cancel() }
 
     /** Stages into private cache, authenticates vault data, then writes the selected document. */
-    suspend fun downloadToDocument(token: String, attachment: Attachment, destination: Uri, vaultKey: SecretKeySpec?, onPhase: (String) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun downloadToFolder(token: String, attachment: Attachment, tree: Uri, vaultKey: SecretKeySpec?, onPhase: (String) -> Unit) = withContext(Dispatchers.IO) {
         val job = currentCoroutineContext()
         val directory = File(context.cacheDir, "attachment-downloads").apply { mkdirs() }
         val temp = File.createTempFile("transfer-", ".tmp", directory)
@@ -205,21 +205,35 @@ class DriveRepository(private val context: Context) {
             }
             job.ensureActive()
             onPhase("Enregistrement…")
-            // The chosen document is not opened until the GCM tag has been validated.
-            val output = context.contentResolver.openOutputStream(destination, "w") ?: error("Impossible d’ouvrir l’emplacement choisi")
+            // Do not accept a pre-existing destination. Enumerate IDs first and demand
+            // a freshly created, randomly named document in the user-selected directory.
+            val resolver = context.contentResolver
+            val treeId = DocumentsContract.getTreeDocumentId(tree)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
+            val existingIds = mutableSetOf<String>()
+            val cursor = resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+                ?: error("Impossible de vérifier les fichiers existants dans ce dossier")
+            cursor.use {
+                val column = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                while (it.moveToNext()) existingIds.add(it.getString(column) ?: error("Identifiant de fichier indisponible"))
+            }
+            job.ensureActive()
+            val filename = AttachmentTransfer.newName(attachment.name, UUID.randomUUID().toString().replace("-", ""))
+            val mime = attachment.mimeType.takeIf { it.matches(Regex("[A-Za-z0-9!#$&^_.+\\-]+/[A-Za-z0-9!#$&^_.+\\-]+")) } ?: "application/octet-stream"
+            val destination = DocumentsContract.createDocument(resolver, parent, mime, filename)
+                ?: error("Impossible de créer le nouveau fichier")
+            val newId = DocumentsContract.getDocumentId(destination)
+            AttachmentTransfer.requireFreshId(existingIds, newId)
+            job.ensureActive()
+            // Never delete the provider's URI, even on failure. SAF is not transactional.
+            val output = resolver.openOutputStream(destination, "w") ?: error("Impossible d’ouvrir le nouveau fichier")
             output.use { dest -> temp.inputStream().use { source -> AttachmentTransfer.copy(source, dest) { job.ensureActive() } }; dest.flush() }
             job.ensureActive()
         } finally {
             activeAttachmentDownload = null
             temp.delete()
         }
-    }
-
-    /** Best effort: some document providers do not allow deletion. */
-    fun deleteCreatedDocument(uri: Uri): Boolean {
-        val resolver = context.contentResolver
-        return runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false) ||
-            runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false)
     }
 
     fun clearAbandonedAttachmentDownloads() {
