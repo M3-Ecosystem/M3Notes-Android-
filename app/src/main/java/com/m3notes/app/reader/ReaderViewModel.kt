@@ -51,7 +51,7 @@ internal class ReaderViewModel(private val app: Application) : AndroidViewModel(
         if (uri == null && action == Intent.ACTION_SEND) {
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             if (text == null) { showError("Aucun texte reçu."); mutable.update { it.copy(loading = false) }; return }
-            if (text.toByteArray(Charsets.UTF_8).size > TextFiles.MAX_BYTES) { showError("Texte partagé trop volumineux (limite : 256 Ko)."); mutable.update { it.copy(loading = false) }; return }
+            if (text.toByteArray(Charsets.UTF_8).size > TextFiles.MAX_NOTE_BYTES) { showError("Texte partagé trop volumineux (limite : 256 Ko)."); mutable.update { it.copy(loading = false) }; return }
             val title = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.take(120).orEmpty().ifBlank { text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(120) }
             mutable.update { it.copy(loading = false, name = "Texte partagé", text = text, title = title, content = text, editing = true) }
             return
@@ -90,7 +90,7 @@ internal class ReaderViewModel(private val app: Application) : AndroidViewModel(
                         if (name.substringAfterLast('.', "").lowercase() in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "apk"))
                             ReaderState(loading = false, name = name, title = title, uri = uri, mime = mime, error = "Aperçu non disponible pour ce format.")
                         else {
-                            val text = TextFiles.decode(read(uri, TextFiles.MAX_BYTES))
+                            val text = TextFiles.decode(read(uri, TextFiles.MAX_READER_BYTES))
                             ReaderState(loading = false, name = name, title = title, uri = uri, mime = mime, text = text, content = text, kind = TextFiles.kind(name, mime))
                         }
                     }

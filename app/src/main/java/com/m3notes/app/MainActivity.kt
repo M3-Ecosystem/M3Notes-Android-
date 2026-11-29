@@ -20,6 +20,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,10 @@ import com.m3notes.app.ui.theme.M3NotesTheme
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    private var pendingReminder by mutableStateOf<Intent?>(null)
+    private fun readReminder(intent: Intent?) {
+        if (intent?.action == "com.m3notes.app.OPEN_REMINDER") pendingReminder = Intent(intent)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +67,7 @@ class MainActivity : ComponentActivity() {
             vm.attachmentDestinationChosen(if (result.resultCode == Activity.RESULT_OK) result.data?.data else null, this)
         }
         vm.receiveShare(intent)
+        readReminder(intent)
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
@@ -79,6 +86,20 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(state.pendingExport) {
                     state.pendingExport?.let { exportLauncher.launch(it.filename) }
+                }
+                LaunchedEffect(pendingReminder, state.user?.uid, state.authLoading) {
+                    val reminder = pendingReminder
+                    if (reminder != null && !state.authLoading && state.user != null) {
+                        pendingReminder = null
+                        if (reminder.getStringExtra("reminder_user") != state.user?.uid) {
+                            android.widget.Toast.makeText(this@MainActivity, "Ce rappel appartient à un autre compte.", android.widget.Toast.LENGTH_LONG).show()
+                        } else if (reminder.getBooleanExtra("reminder_vault", false)) {
+                            nav.navigate("vault") { launchSingleTop = true }
+                        } else {
+                            val id = reminder.getStringExtra("reminder_note").orEmpty()
+                            if (id.isNotBlank()) nav.navigate("editor/${android.net.Uri.encode(id)}?vault=false") { launchSingleTop = true }
+                        }
+                    }
                 }
                 LaunchedEffect(state.sharedDraft, state.user) {
                     if (state.sharedDraft != null && state.user != null) nav.navigate("editor/new?vault=false") { launchSingleTop = true }
@@ -114,5 +135,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         vm.receiveShare(intent)
+        readReminder(intent)
     }
 }

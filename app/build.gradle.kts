@@ -13,8 +13,8 @@ android {
         applicationId = "com.m3notes.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.4.0"
+        versionCode = 16
+        versionName = "0.5.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -47,6 +47,8 @@ android {
             isJniDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
+            // Optional smaller evaluation APK for an ARM64 phone; default remains universal.
+            if (project.findProperty("galaxyArm64") == "true") ndk.abiFilters.add("arm64-v8a")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
@@ -69,7 +71,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = false }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    // Compressed DEX/native libraries keep the universal evaluation package manageable;
+    // Android extracts the libraries at install time. No ABI is excluded.
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs.useLegacyPackaging = true
+        dex.useLegacyPackaging = true
+    }
     testOptions { unitTests.all { it.maxHeapSize = "256m"; it.jvmArgs("-XX:ActiveProcessorCount=1") } }
 }
 
@@ -92,6 +100,8 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.google.android.gms:play-services-auth:21.4.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.20.1")
     testImplementation("junit:junit:4.13.2")

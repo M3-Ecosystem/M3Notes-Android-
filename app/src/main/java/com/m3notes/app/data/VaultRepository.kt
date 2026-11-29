@@ -69,7 +69,7 @@ class VaultRepository(private val db: FirebaseFirestore) {
             "userId" to userId, "isVault" to true,
             "isPinned" to false, "isArchived" to false, "isDeleted" to false, "deletedAt" to null,
             "encTitle" to VaultCrypto.encryptText(key, title.trim()),
-            "encContent" to VaultCrypto.encryptText(key, content.trim()),
+            "encContent" to VaultCrypto.encryptText(key, content),
             "encAttachments" to VaultCrypto.encryptText(key, attachmentsJson(attachments)),
             "createdAt" to now, "updatedAt" to now
         )).addOnFailureListener { onError(it.localizedMessage ?: "Enregistrement du coffre impossible") }
@@ -79,7 +79,7 @@ class VaultRepository(private val db: FirebaseFirestore) {
     fun update(noteId: String, key: SecretKeySpec, title: String, content: String, attachments: List<Attachment>, onError: (String) -> Unit) {
         notes.document(noteId).update(mapOf(
             "encTitle" to VaultCrypto.encryptText(key, title.trim()),
-            "encContent" to VaultCrypto.encryptText(key, content.trim()),
+            "encContent" to VaultCrypto.encryptText(key, content),
             "encAttachments" to VaultCrypto.encryptText(key, attachmentsJson(attachments)),
             "updatedAt" to Timestamp.now()
         )).addOnFailureListener { onError(it.localizedMessage ?: "Enregistrement du coffre impossible") }
@@ -89,7 +89,7 @@ class VaultRepository(private val db: FirebaseFirestore) {
         val timestamp = nextLocalWriteTimestamp()
         val payload = mapOf(
             "encTitle" to VaultCrypto.encryptText(key, draft.title.trim()),
-            "encContent" to VaultCrypto.encryptText(key, draft.content.trim()),
+            "encContent" to VaultCrypto.encryptText(key, draft.content),
             "encAttachments" to encryptAttachments(draft.attachments, key),
             "updatedAt" to timestamp
         )
@@ -107,6 +107,12 @@ class VaultRepository(private val db: FirebaseFirestore) {
             awaitLocalWrite(ref, timestamp, onSyncError) { ref.update(payload) }
             noteId
         }
+    }
+
+    suspend fun updateAttachmentsAwait(noteId: String, key: SecretKeySpec, attachments: List<Attachment>, onSyncError: (String) -> Unit) {
+        val ref = notes.document(noteId); val timestamp = nextLocalWriteTimestamp()
+        val payload = mapOf("encAttachments" to encryptAttachments(attachments, key), "updatedAt" to timestamp)
+        awaitLocalWrite(ref, timestamp, onSyncError) { ref.update(payload) }
     }
 
     fun updateAttachments(noteId: String, key: SecretKeySpec, attachments: List<Attachment>, onError: (String) -> Unit) {

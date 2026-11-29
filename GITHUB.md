@@ -1,6 +1,6 @@
 # Mettre à jour le dépôt GitHub Android
 
-Ce dossier contient le source Android **0.4.0**. Il est destiné au dépôt Android, pas au dépôt du site web.
+Ce dossier contient le source Android **0.5.3**. Il est destiné au dépôt Android, pas au dépôt du site web.
 
 ## Sécurité
 
