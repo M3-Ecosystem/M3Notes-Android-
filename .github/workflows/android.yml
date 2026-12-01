@@ -183,6 +183,9 @@ jobs:
             echo "Si Google Sign-In répond « No credentials available », ajoute le"
             echo "SHA-1 ci-dessus dans Firebase → Paramètres → application Android."
           } >> "$GITHUB_STEP_SUMMARY"
+          SHA1=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep -i "SHA-1" | head -1 | cut -d: -f2- | xargs)
+          echo "::notice::Empreinte SHA-1 du certificat de l'APK : $SHA1"
+          echo "SHA-1 = $SHA1"
 
       - name: Upload R8 reports
         if: always()
