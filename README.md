@@ -59,8 +59,18 @@ Deux façons de régler ça :
    base64 -w0 .signing/debug.keystore   # macOS : base64 -i .signing/debug.keystore
    ```
 
-2. Créer un secret de dépôt `DEBUG_KEYSTORE_B64` avec cette valeur
-   (Settings → Secrets and variables → Actions).
+2. Créer les secrets de dépôt suivants (Settings → Secrets and variables → Actions) :
+
+   | Secret | Obligatoire | Contenu |
+   |---|---|---|
+   | `DEBUG_KEYSTORE_B64` | oui | la keystore encodée en base64 |
+   | `DEBUG_KEYSTORE_STOREPASSWORD` | si ≠ `android` | mot de passe du keystore |
+   | `DEBUG_KEYSTORE_KEYPASSWORD` | si ≠ `android` | mot de passe de la clé (souvent différent) |
+   | `DEBUG_KEYSTORE_ALIAS` | si ≠ `androiddebugkey` | alias de la clé |
+
+   Le workflow valide la clé (alias + mot de passe) **avant** de compiler : une
+   erreur d'identifiant échoue immédiatement, avec un message explicite, au lieu
+   de produire un APK mal signé.
 
 Le workflow restaure la clé dans `.signing/debug.keystore` avant de compiler : les
 APK de CI ont alors la même signature que ceux du poste.

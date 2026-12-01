@@ -123,6 +123,12 @@ jobs:
       # standard, dont l'empreinte n'est pas enregistrée dans Firebase, et
       # Google Sign-In répond « No credentials available ».
       DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+      # Mots de passe de la clé. Facultatifs : sans eux, la convention "android"
+      # s'applique. À renseigner si la clé du poste utilise autre chose, ce qui
+      # est fréquent quand le mot de passe de clé diffère de celui du keystore.
+      STOREPASSWORD: ${{ secrets.DEBUG_KEYSTORE_STOREPASSWORD }}
+      KEYPASSWORD: ${{ secrets.DEBUG_KEYSTORE_KEYPASSWORD }}
+      KEYALIAS: ${{ secrets.DEBUG_KEYSTORE_ALIAS }}
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     steps:
       - name: Checkout (avec sous-modules)
@@ -161,16 +167,19 @@ jobs:
           }
           # Un keystore tronqué donnerait une signature incorrecte, découverte
           # seulement au moment de l'installation : on échoue ici, clairement.
-          if ! keytool -list -keystore .signing/debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
-            echo "::error::Keystore illisible. Attendu : alias androiddebugkey, mot de passe android."
+          STORE_PASS="${STOREPASSWORD:-android}"
+          ALIAS_NAME="${KEYALIAS:-androiddebugkey}"
+          if ! keytool -list -keystore .signing/debug.keystore -storepass "$STORE_PASS" -alias "$ALIAS_NAME" > /dev/null 2>&1; then
+            echo "::error::Keystore illisible avec ces identifiants."
+            echo "Vérifie les secrets DEBUG_KEYSTORE_STOREPASSWORD et DEBUG_KEYSTORE_ALIAS."
             exit 1
           fi
-          echo "Clé de debug restaurée et validée (alias androiddebugkey)."
+          echo "Clé de debug restaurée et validée (alias $ALIAS_NAME)."
           # L'empreinte est publique. Elle est comparée à celle de Firebase dans
           # le résumé du run, pour voir d'un coup d'œil si la clé est la bonne.
           echo "### Clé de signature restaurée" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          keytool -list -v -keystore .signing/debug.keystore -storepass android -alias androiddebugkey \
+          keytool -list -v -keystore .signing/debug.keystore -storepass "$STORE_PASS" -alias "$ALIAS_NAME" \
             | grep -Ei "^(Alias|Valid|SHA1|SHA-1|SHA256|SHA-256|Owner)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "Attendu pour Google Sign-In : 5C:AC:82:88:25:F8:0F:26:B5:92:21:F9:B8:6D:31:0E:A8:05:03:0F" >> "$GITHUB_STEP_SUMMARY"

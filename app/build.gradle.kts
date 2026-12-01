@@ -21,14 +21,27 @@ android {
     // GitHub-ready: never commit the private debug keystore. If the original
     // .signing/debug.keystore is present locally, use it to keep the existing
     // update-compatible signature; otherwise fall back to Android's default debug key.
+    //
+    // Les mots de passe ne sont plus écrits en dur : une clé dont le mot de passe
+    // de clé diffère de celui du keystore aurait échoué silencieusement à la
+    // signature. Priorité :
+    //   1. -PstorePassword=… / -PkeyPassword=… (ligne de commande)
+    //   2. variables d'environnement STORE_PASSWORD / KEY_PASSWORD
+    //   3. "android", convention de la clé de debug Android
     val projectDebugKeystore = rootProject.file(".signing/debug.keystore")
+
+    fun secret(name: String, fallback: String): String =
+        (project.findProperty(name) as String?)
+            ?: System.getenv(name.uppercase().replace('-', '_'))
+            ?: fallback
+
     signingConfigs {
         getByName("debug") {
             if (projectDebugKeystore.exists()) {
                 storeFile = projectDebugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
+                storePassword = secret("storePassword", "android")
+                keyAlias = secret("keyAlias", "androiddebugkey")
+                keyPassword = secret("keyPassword", "android")
             }
         }
     }
