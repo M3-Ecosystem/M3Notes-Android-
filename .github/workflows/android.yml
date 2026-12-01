@@ -142,8 +142,24 @@ jobs:
           gradle-version: '8.13'
           cache-read-only: false
 
+      # R8 sur Compose + Firebase + ML Kit demande beaucoup de mémoire. Le
+      # gradle.properties du dépôt est réglé pour un poste modeste (900 Mo) ;
+      # le runner peut monter à 3 Go, et R8 échoue sans ça.
       - name: Assemble optimized APK
-        run: gradle :app:assembleOptimized --stacktrace
+        env:
+          GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+        run: gradle :app:assembleOptimized --no-daemon --stacktrace
+
+      - name: Upload R8 reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: r8-reports
+          path: |
+            app/build/outputs/mapping/
+            app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload APK
         uses: actions/upload-artifact@v5
