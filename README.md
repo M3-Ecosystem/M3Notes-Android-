@@ -40,6 +40,42 @@ M3 Design System est distribué sous **GPL-3.0** (il dérive de ReadYou). M3Note
 est donc sous GPL-3.0 : voir `LICENSE` et `NOTICE.md`. Ce projet est **personnel et n'est
 jamais distribué** ; ces fichiers existent pour l'exactitude des attributions.
 
+
+### Signer les APK de la CI comme sur le poste (Google Sign-In)
+
+`Google Sign-In` vérifie le certificat de signature de l'APK : seul un APK signé
+avec une clé dont l'empreinte SHA-1 est enregistrée dans Firebase peut obtenir un
+jeton. La CI ne dispose pas de `.signing/debug.keystore` (gitignoré) : elle signe
+donc avec la clé de debug Android standard, d'empreinte différente, et Google
+Sign-In répond `No credentials available`.
+
+Deux façons de régler ça :
+
+**A. Aligner la CI sur la clé du poste (recommandé)**
+
+1. Encoder la clé en base64, hors du dépôt :
+
+   ```bash
+   base64 -w0 .signing/debug.keystore   # macOS : base64 -i .signing/debug.keystore
+   ```
+
+2. Créer un secret de dépôt `DEBUG_KEYSTORE_B64` avec cette valeur
+   (Settings → Secrets and variables → Actions).
+
+Le workflow restaure la clé dans `.signing/debug.keystore` avant de compiler : les
+APK de CI ont alors la même signature que ceux du poste.
+
+**B. Enregistrer l'empreinte d'un APK déjà construit**
+
+Chaque build `optimized` affiche l'empreinte de son certificat dans le résumé du
+run (« Empreinte de l'APK signé »). Copier le `SHA-1` dans Firebase Console →
+Paramètres du projet → application Android `com.m3notes.app` → *Ajouter une
+empreinte*, puis retélécharger `google-services.json` si de nouveaux clients OAuth
+sont créés.
+
+Un APK signé par une clé non enregistrée ne peut **pas** utiliser Google Sign-In,
+quelle que soit la version du code.
+
 ### Montée de version du Design System
 
 ```bash
