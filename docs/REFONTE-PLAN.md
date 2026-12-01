@@ -1,8 +1,11 @@
 # Plan de refonte visuelle — M3Notes Android × M3 Design System
 
-**Statut : proposition à valider. Aucun code n'a été écrit ni modifié.**
+**Statut : décisions arrêtées, code non démarré.**
 Branche de travail : `arena/b6bcacf1-m3notes-android` (base `d597e0f`, `main`, version 0.5.3).
 Source d'identité visuelle : [M3-Ecosystem/M3DesignSystem](https://github.com/M3-Ecosystem/M3DesignSystem) (`main` = `5565ea5`, 0.4.0 de développement, non publié sur un dépôt Maven).
+
+**Décisions verrouillées** : GPL-3.0 assumée · sous-module Git épinglé · identité **ReadYou seule** · flou conservé sur les barres · serif conservé pour le corps des notes · écran Réglages créé, menu `⋮` vidé.
+**Contexte produit** : application **personnelle, jamais publiée** (voir §5).
 
 ---
 
@@ -10,7 +13,7 @@ Source d'identité visuelle : [M3-Ecosystem/M3DesignSystem](https://github.com/M
 
 Aligner toute l'interface de M3Notes Android sur le Design System M3, avec :
 
-1. **Une identité unique et cohérente** : plus de valeurs de couleurs, rayons, typographies et espacements recopiés dans l'application ; tout passe par les tokens du DS.
+1. **Une identité unique et cohérente** — **ReadYou**, imposée par le DS : plus aucune valeur de couleur, rayon, typographie ou espacement recopiée dans l'application, tout passe par les tokens du DS.
 2. **Une navigation qui reflète l'usage réel** : aujourd'hui, favoris / archives / corbeille / coffre / thème / export / déconnexion sont tous entassés dans la barre supérieure et un menu `⋮`. La refonte les répartit entre une barre de navigation basse et un vrai écran Réglages.
 3. **Des écrans découpés** : `EditorScreen.kt` fait 731 lignes et 7 fichiers dépassent 150 lignes ; les écrans deviennent des assemblages de composants DS plus des composants métier isolés.
 4. **Zéro changement fonctionnel** : Firestore, Drive, coffre chiffré, lecteur, rappels, partage, exports, OCR, vidéo restent identiques au bit près. La refonte est **strictement visuelle et structurelle**.
@@ -56,7 +59,7 @@ Aligner toute l'interface de M3Notes Android sur le Design System M3, avec :
 | `video/VideoDialog.kt`, `VoiceNoteDialog.kt` | 203 / 81 | Média | Dialogues sur mesure |
 
 ### 3.2 Constat clé
-`ui/theme/Theme.kt` **recopie exactement** `TokenLight`/`TokenDark`/`TokenShapes` du Design System (mêmes valeurs hex, mêmes rayons 4/8/12/16/24). Autrement dit : **le DS est déjà l'ADN visuel de l'app**, mais dupliqué à la main, sans les composants. La refonte consiste donc à supprimer la copie et à brancher la vraie bibliothèque — c'est un gain net, pas un changement d'identité brutal.
+`ui/theme/Theme.kt` **recopie exactement** `TokenLight`/`TokenDark`/`TokenShapes` du Design System (mêmes valeurs hex, mêmes rayons 4/8/12/16/24). Autrement dit : **le DS est déjà l'ADN visuel de l'app**, mais dupliqué à la main, sans les composants. La refonte consiste donc à supprimer la copie et à brancher la vraie bibliothèque. Attention : le thème principal du DS étant **ReadYou**, les couleurs *changent* réellement (voir D3) — le gain est la cohérence et la maintenance, pas la continuité chromatique.
 
 Points durs identifiés :
 - **Palette de notes (12 couleurs type Keep)** : `noteColor`, `noteEditorColor`, `noteInk`, `noteColorName`. Spécifique au produit, absente du DS → à conserver **mais déplacée** dans un fichier de tokens « métier ».
@@ -96,51 +99,43 @@ Points durs identifiés :
 
 ---
 
-## 5. Décisions structurantes à valider
+## 5. Décisions arrêtées
 
-### D1 — Comment consommer le Design System ?
-| Option | Avantages | Inconvénients |
-|---|---|---|
-| **A. Sous-module Git + `includeBuild`/`include` épinglé à un SHA** *(recommandé)* | Pas de publication à attendre ; on épingle une révision reproductible ; on peut patcher localement ; CI avec `submodules: recursive` | Sous-module à mettre à jour manuellement ; le DS embarque `material-icons-extended` et un BOM alpha |
-| B. Recopie des sources dans un module `:designsystem` local | Autonome, un seul clone | Duplication ; perte de synchro amont ; maintenance à notre charge |
-| C. Attendre une publication (GitHub Packages / Maven Central) + JitPack | La plus propre pour un vrai produit | Bloque la refonte ; JitPack n'est pas dans nos dépôts autorisés et le DS n'est pas configuré pour publier |
+**Contexte produit (déterminant) :** l'application est **personnelle, jamais publiée** (pas de Play Store, pas de distribution, pas d'APK public). Cela allège trois points : la conformité GPL se réduit à un `LICENSE` + `NOTICE` dans le dépôt sans plan de conformité de distribution ; la règle « ne pas ajouter de fonctionnalités » ne concerne que la *présentation*, la liste des fonctionnalités reste la même ; et l'utilisation des artefacts alpha du BOM Compose devient acceptable puisqu'il n'y a pas de contrainte de stabilité de publication.
 
-**Recommandation : A**, ciblé sur `third_party/M3DesignSystem` @ `5565ea5`, avec substitution de dépendance `com.m3:designsystem` → `:m3-design-system`.
+### D1 — Intégration : sous-module Git épinglé ✅ *décidé*
+`third_party/M3DesignSystem` épinglé au commit `5565ea5`, branchement via `includeBuild` (ou `substitution` de dépendance `com.m3:designsystem` → `:m3-design-system`). Pas de publication Maven à attendre, révision reproductible, patch local possible. CI : `actions/checkout` avec `submodules: recursive`.
 
-### D2 — Licence : le point bloquant
-Le DS est **GPL-3.0** (`LICENSE` + `NOTICE.md` : thème/palettes/motion/`readyou/**` dérivés de ReadYou, GPL-3.0). M3Notes n'a **pas** de fichier `LICENSE` aujourd'hui.
+Contrepartie assumée : montée de version manuelle du sous-module (procédure documentée : `git -C third_party/M3DesignSystem fetch && git checkout <sha>` puis commit du pointeur).
 
-Conséquences si on lie le DS dans l'APK :
-- l'ensemble devient une œuvre GPL-3.0 → **si l'app est distribuée**, obligation de fournir les sources complètes sous GPL-3.0, y compris les écrans, le coffre, l'intégration Firebase ;
-- incompatible avec une distribution Play Store sous licence propriétaire.
+### D2 — Licence : GPL-3.0 assumée ✅ *décidé*
+Le DS est GPL-3.0 (`LICENSE` + `NOTICE.md` : thème, palettes ZCAM, motion et `readyou/**` dérivés de ReadYou). M3Notes n'a **aucun** fichier `LICENSE` aujourd'hui.
 
-Trois issues :
-1. **Assumer GPL-3.0** : ajouter `LICENSE` (GPL-3.0) + conserver `NOTICE` dérivé → app open source. Simple, honnête, sans blocage technique.
-2. **Demander un découpage amont** : module `designsystem-core` sans code ReadYou (tokens M3 Original, boutons, cartes, champs, dialogues) sous licence permissive, et `designsystem-readyou` sous GPL. M3Notes n'utiliserait que le premier (+ éventuellement le thème ReadYou si GPL acceptée).
-3. **Ne pas lier le DS** : réimplémenter localement les mêmes tokens (ce que fait déjà `Theme.kt`) — aucun gain de refonte, à écarter.
+Décision : **lier le DS et assumer GPL-3.0**.
+- ajout de `LICENSE` (GPL-3.0 intégral) à la racine ;
+- ajout d'un `NOTICE.md` reprenant l'attribution ReadYou (Ashinch), Kyant0/MusicYou, SOUP, et les licences des ressources (Lucide ISC/Feather MIT, Google Sans Flex) ;
+- mention dans le README : « projet personnel, non distribué ; le code liant M3DesignSystem est sous GPL-3.0 ».
 
-**Décision requise avant tout code.** Sans réponse, j'applique par défaut l'option 1 (GPL assumée) et je le documente dans le README.
+Comme l'app n'est **jamais distribuée**, l'obligation de fournir les sources à un tiers ne se déclenche pas en pratique ; le `LICENSE` reste néanmoins le bon réflexe puisque le dépôt Git est lisible.
 
-### D3 — Identité : M3 Original ou ReadYou ?
-| Choix | Effet |
-|---|---|
-| `M3OriginalTheme` seul | Rendu quasi identique à l'existant (mêmes couleurs), rayon max 24 dp, mouvement standard. Refonte « structurelle » surtout. |
-| `ReadYouTheme` seul | Identité plus actuelle : palette générée (fond d'écran ou accent), rayons 24/28/32, Google Sans Flex, mouvement expressif (ressorts). Changement visuel net. |
-| **Les deux, au choix de l'utilisateur** *(recommandé)* | Écran Réglages → section Apparence → `M3SegmentedButton { Original, ReadYou }` + `M3PalettePicker` + AMOLED + accent. Réutilise `themeMode` (system/light/dark) déjà persisté. Coût marginal : ~0,5 j. |
+### D3 — Identité : **ReadYou uniquement**, par défaut ✅ *décidé*
+`M3AdaptiveTheme(style = M3ThemeStyle.ReadYou)` partout, en remplacement des tokens dupliqués dans `ui/theme/Theme.kt`.
 
-**Recommandation : les deux**, avec `ReadYou` par défaut (le README du DS le présente comme l'identité principale) et repli `Original` pour les utilisateurs attachés au rendu actuel.
+Ce que cela implique concrètement :
+- **fin de l'identité M3 Original dans l'app** — `ReadYouTheme` et `M3OriginalTheme` ne cohabitent plus à l'écran ;
+- palette par défaut = **couleurs du fond d'écran** (`themeIndex = 5`), avec `M3PalettePicker` dans les Réglages pour choisir une palette fixe (0 bleu, 1 rose, 2 violet, 3 jaune, 4 vert `3C6A1C`) — utile car `getWallpaperColors` peut renvoyer `null` sur certains appareils ou après un changement de fond d'écran ;
+- `themeMode` existant (system / light / dark) conservé tel quel, plus l'option **AMOLED** du DS ;
+- rayons jusqu'à 28/32 dp, **Google Sans Flex** embarquée, `MotionScheme.expressive()`.
 
-### D4 — Devenir de l'effet verre (Haze)
-Le DS ne fournit pas de flou et son esthétique est plate. Trois choix :
-- **Garder Haze uniquement sur les barres** (haut/bas) et les feuilles modales, en re-tintant depuis `MaterialTheme.colorScheme` et en prenant les rayons de `ReadYouShape` *(recommandé : conserve la signature visuelle actuelle, coût faible, déjà éprouvé sur l'appareil de référence)* ;
-- Supprimer le flou partout (100 % DS, look plus « Material ») ;
-- Flou sur les barres uniquement en `ReadYou`, aucune sur `Original`.
+### D4 — Flou (Haze) conservé sur les barres ✅ *décidé*
+- Haze maintenu sur la barre haute, la barre de navigation basse et les feuilles modales ;
+- `ui/theme/Glass.kt` devient un **adaptateur mince** (~30 lignes) : couleur depuis `MaterialTheme.colorScheme.surface`, rayons depuis `ReadYouShape` (`sheet` 28 dp en haut, `card` 24 dp), opacité depuis `Alpha.Glass` ;
+- plus aucun hexadécimal ni `dp` littéral dans ce fichier ;
+- flou désactivé (repli translucide) sous Android 11, comme aujourd'hui.
 
-**Recommandation : option 1**, et `Glass.kt` devient un adaptateur de 30 lignes sur les tokens du DS (plus aucun hex ni dp en dur).
-
-### D5 — Palette de notes et typographie du corps
-- Les 12 couleurs de notes **restent** (identité produit), déplacées dans `ui/theme/NoteColors.kt` avec des rôles nommés (`note.container`, `note.ink`) et un contrôle de contraste sur les deux thèmes.
-- Le corps des notes garde sa **police à empattements** en lecture (lisibilité longue durée, choix produit existant), tandis que le reste de l'UI passe à la typographie du DS. À valider : ou tout en Google Sans Flex.
+### D5 — Palette de notes et typographie ✅ *décidé*
+- Les **12 couleurs de notes restent** (identité produit), sorties de `Theme.kt` vers `ui/theme/NoteColors.kt` avec des rôles nommés (`note.container`, `note.ink`) et une table de contraste vérifiée pour ReadYou clair, sombre et AMOLED.
+- Le **serif est conservé** pour le corps des notes en lecture (lisibilité longue durée). Le reste de l'UI (barres, menus, réglages, boutons, libellés) passe à Google Sans Flex. Le sélecteur de taille de lecture (`readingSize`) reste fonctionnel.
 
 ### D6 — Navigation cible
 Aujourd'hui : tout dans la barre haute + menu `⋮` de 8 entrées + poussée d'écrans par chaînes de caractères (`"editor/$id?vault=$vault"`).
@@ -211,7 +206,7 @@ NotesScreen (accueil)                    EditorScreen
 | `SettingsScreen` **(nouveau)** | `M3SectionHeader`, `M3SettingItem`, `M3SwitchSettingItem`, `M3SegmentedButton`, `M3PalettePicker` |
 | `ReaderActivity` | même `M3NotesTheme`, `M3TopBar`, typographie de lecture commune |
 | `VideoDialog`, `VoiceNoteDialog` | `M3Dialog` / `M3ModalBottomSheet` |
-| Widget raccourci (XML) | couleurs/rayons alignés sur `TokenLight`/`TokenDark` |
+| Widget raccourci (XML) | palette des notes (métier) + rayons alignés sur `ReadYouShapes` |
 
 ---
 
@@ -219,10 +214,9 @@ NotesScreen (accueil)                    EditorScreen
 
 ```
 app/src/main/java/com/m3notes/app/
-├── designsystem/            ← intégration du DS (sous-module), pas de code produit
 ├── ui/
 │   ├── theme/
-│   │   ├── NotesTheme.kt        (remplace Theme.kt : délègue à M3AdaptiveTheme)
+│   │   ├── NotesTheme.kt        (remplace Theme.kt : délègue à M3AdaptiveTheme/ReadYouTheme)
 │   │   ├── NoteColors.kt        (palette métier 12 couleurs + contraste)
 │   │   └── Glass.kt             (adaptateur Haze → tokens DS)
 │   ├── components/              (composants métier, tous en tokens DS)
@@ -238,6 +232,8 @@ app/src/main/java/com/m3notes/app/
 └── (inchangé : auth, data, core, reader, reminders, video)
 ```
 
+Le DS lui-même vit dans `third_party/M3DesignSystem/` (sous-module Git), pas dans `app/src` : aucun code du DS n'est recopié dans l'application.
+
 Règle de revue appliquée à chaque lot : **aucun fichier `ui/**` ne contient de couleur hexadécimale, de rayon `dp` littéral ni de taille de police littérale** hors `ui/theme/*.kt`.
 
 ---
@@ -246,19 +242,31 @@ Règle de revue appliquée à chaque lot : **aucun fichier `ui/**` ne contient d
 
 | Lot | Périmètre | Fichiers principaux | Critère d'acceptation | Effort |
 |---|---|---|---|---|
-| **L0 — Fondations** | Sous-module DS épinglé, `settings.gradle.kts`, alignement AGP/BOM, CI GitHub Actions, `LICENSE`/`NOTICE` selon D2 | `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`, `.github/workflows/android.yml`, `LICENSE` | `:app:assembleOptimized` + `:app:testOptimizedUnitTest` verts en CI avec le DS lié | 0,5–1 j |
-| **L1 — Thème** | `M3NotesTheme` délègue à `M3AdaptiveTheme` ; `themeMode`+identité+palette+AMOLED + accent persistés ; `ReaderActivity` et widget alignés | `ui/theme/*`, `AppViewModel` (ajout des clés DataStore **uniquement**), `ReaderActivity` | l'app compile et s'affiche dans les 2 identités × clair/sombre, sans écran cassé | 1 j |
-| **L2 — Socle de composants** | `Glass.kt` sur tokens, `NoteTile`, `EmptyState`, `SelectionTopBar`, `LabelRow`, icônes pleines manquantes | `ui/components/*` | aucun hex/dp littéral dans `ui/components` | 1 j |
+| **L0 — Fondations** | Sous-module DS épinglé à `5565ea5`, `settings.gradle.kts` + `includeBuild`, alignement AGP (8.13.0 racine) et BOM Compose, `LICENSE` GPL-3.0 + `NOTICE.md`, CI GitHub Actions | `settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`, `.github/workflows/android.yml`, `LICENSE`, `NOTICE.md`, `.gitmodules` | CI verte : `:app:assembleOptimized` + `:app:testOptimizedUnitTest` avec le DS lié, aucun fichier produit modifié | 0,5–1 j |
+| **L1 — Thème** | `M3NotesTheme` délègue à `ReadYouTheme` ; persistance palette / AMOLED / accent (DataStore) ; `ReaderActivity` et widget alignés ; `Theme.kt` réduit à l'adaptateur | `ui/theme/*`, `AppViewModel` (clés DataStore **uniquement**), `ReaderActivity.kt` | l'app s'affiche en ReadYou clair / sombre / AMOLED sans écran cassé, palette du fond d'écran appliquée | 1 j |
+| **L2 — Socle de composants** | `Glass.kt` sur tokens DS, `NoteTile`, `EmptyState`, `SelectionTopBar`, `LabelRow`, `AttachmentTile`, icônes pleines manquantes | `ui/components/*`, `ui/theme/Glass.kt` | aucun hex/dp littéral dans `ui/components` ; flou validé sur appareil | 1 j |
 | **L3 — Accueil + navigation** | `NotesScreen` refondu, `M3NavigationBar`, `M3LargeTopBar`, `M3SearchField`, `M3ExtendedFab`, routes typées, `M3ListDetail` ≥ 840 dp | `ui/screens/notes/*`, `MainActivity.kt`, `ui/navigation/Routes.kt` | tous les parcours actuels atteignables en ≤ 2 gestes ; sélection multiple complète | 2 j |
-| **L4 — Éditeur** | Découpage en 4 fichiers, feuilles modales DS, palette, labels, historique, barre d'outils | `ui/screens/editor/*` | parité fonctionnelle stricte (lecture, édition, checklist, pièces jointes, historique, verrouillage) | 2–3 j |
-| **L5 — Écrans restants** | Coffre, Sauvegarde, Connexion, **Réglages (nouveau)**, dialogues média | `ui/screens/{vault,backup,login,settings}`, `video/`, `ui/components/VoiceNoteDialog.kt` | Réglages couvre toutes les préférences existantes ; plus aucune préférence dans un menu | 2 j |
-| **L6 — Finitions** | Accessibilité (cibles 48 dp, `contentDescription`, TalkBack), contrastes des 12 couleurs de notes × 2 identités × AMOLED, `M3SharedAxis` sur les transitions, docs (`README`, `CHANGELOG`) | transverse | audit accessibilité + captures clair/sombre/AMOLED + vérification appareil | 1–2 j |
+| **L4 — Éditeur** | Découpage en 4 fichiers, feuilles modales DS, palette de notes, labels, historique, barre d'outils | `ui/screens/editor/*` | parité fonctionnelle stricte (lecture, édition, checklist, pièces jointes, historique, verrouillage) | 2–3 j |
+| **L5 — Écrans restants + Réglages** | Coffre, Sauvegarde, Connexion, **`SettingsScreen` (nouveau)**, dialogues média | `ui/screens/{vault,backup,login,settings}`, `video/`, `VoiceNoteDialog.kt` | Réglages couvre **toutes** les préférences existantes ; plus aucune préférence dans un menu | 2 j |
+| **L6 — Finitions** | Accessibilité (cibles 48 dp, `contentDescription`, TalkBack), contrastes des 12 couleurs × clair/sombre/AMOLED, `M3SharedAxis` sur les transitions, docs (`README`, `CHANGELOG`) | transverse | audit accessibilité + captures clair/sombre/AMOLED + vérification appareil | 1–2 j |
 
-**Total indicatif : ~9 à 11 jours-homme, 7 PR une par lot** (L0 mergé avant tout le reste).
+**Total indicatif : ~9 à 11 jours-homme, 7 PR (une par lot).**
 
-Ordre imposé : L0 → L1 → L2 → (L3 ‖ L5) → L4 → L6. Chaque lot laisse `main`-compatible et compilable.
+Ordre imposé : `L0 → L1 → L2 → (L3 ‖ L5) → L4 → L6`. Chaque lot laisse la branche compilable en CI.
 
----
+### 8.1 Contenu de l'écran Réglages (L5)
+
+C'est la contrepartie de D3 et de D6 : toutes les préférences quittent le menu `⋮`.
+
+| Section (`M3SectionHeader`) | Contenu (`M3SettingItem` / `M3SwitchSettingItem` / `M3SegmentedButton`) | Source de persistance |
+|---|---|---|
+| **Apparence** | Thème système / clair / sombre (`M3SegmentedButton`), palette de couleurs (`M3PalettePicker`, index 0–5), AMOLED (interrupteur), couleur d'accent (facultatif) | `themeMode` existant + nouvelles clés DataStore |
+| **Lecture** | Taille du texte de lecture (`readingSize`, 3 positions), cartes numérotées (interrupteur), police du corps : serif / Google Sans Flex | `readingSize`, `numberedCards` existants |
+| **Coffre** | État du coffre, création / changement de mot de passe, verrouillage immédiat, avertissement de sécurité (`M3Tips`) | `VaultRepository` (inchangé) |
+| **Données** | Ouvrir un fichier, exporter / sauvegarder (`BackupScreen`), import de dossier, dernier état de synchronisation | `BackupRepository` (inchangé) |
+| **Compte** | E-mail, déconnexion, version de l'app | `AuthRepository` (inchangé) |
+
+Le menu `⋮` de `NotesScreen` ne conserve plus que : *Ouvrir un fichier*, *Exporter / sauvegarder*, *Se déconnecter*.
 
 ## 9. Vérification
 
@@ -293,13 +301,15 @@ Tests visuels : option `Paparazzi`/`Roborazzi` à évaluer en L6 (captures de r�
 
 ---
 
-## 11. Ce qu'il reste à trancher avant le lot L0
+## 11. Décisions arrêtées — récapitulatif
 
-1. **D2 — Licence** : assumer GPL-3.0 pour M3Notes, ou demander d'abord un découpage amont du DS ? *(bloquant)*
-2. **D1** : intégration par sous-module Git épinglé (recommandé) ?
-3. **D3** : identité unique `ReadYou` par défaut, ou choix utilisateur `Original`/`ReadYou` ?
-4. **D4** : conserver le flou Haze sur les barres ?
-5. **D5** : conserver le serif pour le corps des notes en lecture ?
-6. **L5** : valider la création de l'écran **Réglages** et la suppression des préférences du menu `⋮` ?
+| # | Question | Décision |
+|---|---|---|
+| **D1** | Intégration du DS | Sous-module Git `third_party/M3DesignSystem` épinglé à `5565ea5` |
+| **D2** | Licence | **GPL-3.0 assumée** — `LICENSE` + `NOTICE.md` au lot L0. App perso, jamais publiée |
+| **D3** | Identité | **ReadYou seule** (palette fond d'écran par défaut, Google Sans Flex, mouvement expressif) |
+| **D4** | Flou | **Conservé** sur barre haute, barre basse et feuilles modales |
+| **D5** | Corps des notes | **Serif conservé** en lecture ; reste de l'UI en Google Sans Flex |
+| **D6** | Navigation / Réglages | **Écran Réglages créé**, menu `⋮` réduit à 3 entrées |
 
-Dès que ces points sont fixés, le lot **L0** peut démarrer — sur ta permission explicite, et **aucun code produit** ne sera écrit avant.
+**Le lot L0 attend maintenant ta permission explicite de démarrer.** Aucune ligne de code produit ne sera écrite avant. Quand tu donnes le feu vert, je propose de livrer L0 seul, en une PR, pour que tu valides l'intégration du sous-module et la CI verte avant d'attaquer le thème (L1).
