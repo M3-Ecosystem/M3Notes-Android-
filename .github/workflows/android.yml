@@ -129,7 +129,11 @@ jobs:
       STOREPASSWORD: ${{ secrets.DEBUG_KEYSTORE_STOREPASSWORD }}
       KEYPASSWORD: ${{ secrets.DEBUG_KEYSTORE_KEYPASSWORD }}
       KEYALIAS: ${{ secrets.DEBUG_KEYSTORE_ALIAS }}
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Produit à chaque push sur main ou sur une branche de travail (arena/**),
+    # et à la demande. Sans ça, seuls les runs sur main livraient un APK.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/arena/')))
     steps:
       - name: Checkout (avec sous-modules)
         uses: actions/checkout@v5
