@@ -38,6 +38,7 @@ import com.m3notes.app.ui.screens.BackupScreen
 import com.m3notes.app.ui.screens.EditorScreen
 import com.m3notes.app.ui.screens.LoginScreen
 import com.m3notes.app.ui.screens.NotesScreen
+import com.m3notes.app.ui.screens.SettingsScreen
 import com.m3notes.app.ui.screens.VaultScreen
 import com.m3notes.app.ui.theme.M3NotesTheme
 
@@ -110,7 +111,16 @@ class MainActivity : ComponentActivity() {
                             state.authLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                             state.user == null -> LoginScreen(vm, this@MainActivity)
                             else -> NavHost(nav, startDestination = "notes") {
-                                composable("notes") { NotesScreen(vm, this@MainActivity, onOpenNote = { id, vault -> nav.navigate("editor/$id?vault=$vault") }, onVault = { nav.navigate("vault") }, onBackup = { nav.navigate("backup") }, onReadFile = { readerLauncher.launch(arrayOf("*/*")) }) }
+                                composable("notes") {
+                                    NotesScreen(
+                                        vm, this@MainActivity,
+                                        onOpenNote = { id, vault -> nav.navigate("editor/$id?vault=$vault") },
+                                        onVault = { nav.navigate("vault") },
+                                        onBackup = { nav.navigate("backup") },
+                                        onSettings = { nav.navigate("settings") },
+                                        onReadFile = { readerLauncher.launch(arrayOf("*/*")) }
+                                    )
+                                }
                                 composable("editor/{noteId}?vault={vault}", arguments = listOf(navArgument("noteId") { type = NavType.StringType }, navArgument("vault") { type = NavType.BoolType; defaultValue = false })) { entry ->
                                     EditorScreen(
                                         vm, this@MainActivity, entry.arguments?.getString("noteId") ?: "new", entry.arguments?.getBoolean("vault") ?: false,
@@ -124,6 +134,14 @@ class MainActivity : ComponentActivity() {
                                 }
                                 composable("vault") { VaultScreen(vm, this@MainActivity, onOpenNote = { id -> nav.navigate("editor/$id?vault=true") }) { nav.popBackStack() } }
                                 composable("backup") { BackupScreen(vm, this@MainActivity) { nav.popBackStack() } }
+                                composable("settings") {
+                                    SettingsScreen(
+                                        vm, this@MainActivity,
+                                        onBack = { nav.popBackStack() },
+                                        onVault = { nav.navigate("vault") },
+                                        onBackup = { nav.navigate("backup") }
+                                    )
+                                }
                             }
                         }
                     }
