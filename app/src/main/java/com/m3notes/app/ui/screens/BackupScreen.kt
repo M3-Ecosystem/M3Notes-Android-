@@ -48,7 +48,7 @@ fun BackupScreen(vm: AppViewModel, activity: Activity, onBack: () -> Unit) {
         hazeState = haze, containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface, 14.dp),
+                modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 title = { Text("Export & sauvegarde", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.ArrowLeft, "Retour") } }

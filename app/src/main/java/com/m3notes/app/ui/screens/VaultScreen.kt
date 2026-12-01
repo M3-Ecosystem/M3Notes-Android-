@@ -80,7 +80,7 @@ fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Un
         hazeState = haze, containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface, 16.dp, .90f),
+                modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 title = { Text("Coffre", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.ArrowLeft, "Retour") } },

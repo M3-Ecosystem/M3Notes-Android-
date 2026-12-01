@@ -418,7 +418,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         containerColor = pageColor,
         topBar = {
             TopAppBar(
-                modifier = Modifier.glass(haze, pageColor, if (vault) 16.dp else 14.dp),
+                modifier = Modifier.glass(haze, pageColor),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = ink, navigationIconContentColor = ink, actionIconContentColor = ink),
                 title = {
                     Column {
@@ -487,7 +487,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             )
         },
         bottomBar = {
-            Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth().glass(haze, pageColor, if (vault) 16.dp else 14.dp).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+            Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth().glass(haze, pageColor).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                 if (editing) {
                     Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!vault) {

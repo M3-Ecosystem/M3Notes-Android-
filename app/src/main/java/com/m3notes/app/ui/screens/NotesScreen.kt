@@ -48,9 +48,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassScaffold
-import com.m3notes.app.ui.components.NoteCard
+import com.m3notes.app.ui.components.EmptyState
+import com.m3notes.app.ui.components.NoteTile
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
+
+private fun emptyTitle(viewMode: String): String = when (viewMode) {
+    "favorites" -> "Aucun favori"
+    "archived" -> "Aucune archive"
+    "trash" -> "Corbeille vide"
+    else -> "Aucune note"
+}
+
+private fun emptyDescription(viewMode: String): String = when (viewMode) {
+    "favorites" -> "Touchez l’étoile d’une note pour la retrouver ici."
+    "archived" -> "Les notes archivées n’encombrent plus l’écran principal."
+    "trash" -> "Les notes supprimées restent récupérables ici."
+    else -> "Créez une note avec le bouton ci-dessous."
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +81,7 @@ fun NotesScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String, Boole
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface, 14.dp),
+                modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 title = { Text(if (selection) "${state.selectedIds.size} sélectionnée(s)" else title, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, maxLines = 1) },
                 actions = {
@@ -134,18 +149,19 @@ fun NotesScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String, Boole
             }
             if (state.viewMode == "trash") Text("Les notes peuvent être restaurées ou supprimées définitivement.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
             state.notesError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-            if (notes.isEmpty()) Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(AppIcons.StickyNote, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f))
-                    Text("Aucune note", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            if (notes.isEmpty()) Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = AppIcons.StickyNote,
+                    title = emptyTitle(state.viewMode),
+                    description = emptyDescription(state.viewMode)
+                )
             } else LazyVerticalGrid(
                 columns = GridCells.Adaptive(240.dp), modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = padding.calculateBottomPadding() + 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(notes, key = { it.id }) { note ->
-                    NoteCard(note, state.dark, note.id in state.selectedIds, selection,
+                    NoteTile(note, state.dark, note.id in state.selectedIds, selection,
                         onClick = { if (selection) vm.toggleSelect(note.id) else if (state.viewMode != "trash") onOpenNote(note.id, false) },
                         onLongClick = { vm.toggleSelect(note.id) }, onFavorite = { vm.toggleFavorite(note) })
                 }

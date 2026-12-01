@@ -132,7 +132,7 @@ class ReaderActivity : ComponentActivity() {
             containerColor = pageColor,
             topBar = {
                 TopAppBar(
-                    modifier = Modifier.glass(haze, pageColor, 14.dp),
+                    modifier = Modifier.glass(haze, pageColor),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent,
                         titleContentColor = ink, navigationIconContentColor = ink, actionIconContentColor = ink),
                     title = {
@@ -151,7 +151,7 @@ class ReaderActivity : ComponentActivity() {
                 )
             },
             bottomBar = {
-                Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth().glass(haze, pageColor, 14.dp)
+                Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth().glass(haze, pageColor)
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     if (textPages.size > 1 && !s.editing && !s.created) Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
