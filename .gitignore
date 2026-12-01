@@ -16,3 +16,7 @@ captures/
 *.aab
 # Firebase Android client config is included for this test project.
 # Do NOT commit service-account JSON files or private signing keys.
+
+# Sous-module M3 Design System : on ne versionne ni son contenu ni ses builds.
+third_party/M3DesignSystem/build/
+third_party/M3DesignSystem/**/build/

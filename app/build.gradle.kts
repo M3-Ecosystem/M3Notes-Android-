@@ -82,6 +82,17 @@ android {
 }
 
 dependencies {
+    // Design System M3 (sous-module). Il apporte le thème, les tokens et les
+    // composants partagés.
+    //
+    // Note Compose : le DS se construit sur compose-bom-alpha:2025.10.01, plus
+    // récent que notre BOM stable. Gradle retient la version la plus haute, donc
+    // tout le graphe Compose passera en alpha. C'est accepté ici : application
+    // personnelle, jamais publiée, et le thème ReadYou du DS s'appuie sur les
+    // API expressives expérimentales. Si une régression apparaît, forcer le
+    // stable avec enforcedPlatform("androidx.compose:compose-bom:2025.10.00").
+    implementation(project(":m3-design-system"))
+
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.17.0")
