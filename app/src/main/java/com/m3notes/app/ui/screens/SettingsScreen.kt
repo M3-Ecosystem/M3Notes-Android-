@@ -19,6 +19,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -194,11 +195,25 @@ fun SettingsScreen(
 
             // --- Compte ------------------------------------------------------
             M3SectionHeader("Compte")
+            // M3SettingItem utilise titleLarge (22 sp) : une adresse e-mail y
+            // déborde sur deux lignes. On garde la ligne de réglage standard pour
+            // l'icône et la description, et l'adresse passe en dessous, en
+            // typographie de corps, tronquée si nécessaire.
             M3SettingItem(
-                title = state.user?.email ?: "Non connecté",
-                description = "Compte Firebase",
+                title = "Compte",
+                description = "Firebase",
                 icon = { Icon(AppIcons.FileText, contentDescription = null) }
             )
+            if (state.user?.email != null) {
+                Text(
+                    text = state.user?.email.orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 88.dp, vertical = Space.s1)
+                )
+            }
             M3SettingItem(
                 title = "Se déconnecter",
                 icon = { Icon(AppIcons.LogOut, contentDescription = null) },
