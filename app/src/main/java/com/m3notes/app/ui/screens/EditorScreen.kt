@@ -42,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,9 +91,11 @@ import com.m3notes.app.data.OnDeviceOcr
 import com.m3notes.app.data.FolderItem
 import com.m3notes.app.data.FolderScan
 import com.m3notes.app.video.VideoDialog
-import com.m3notes.app.video.knownVideoEmbed
-import com.m3notes.app.video.noteLinkAction
-import com.m3notes.app.video.NoteLinkAction
+import com.m3notes.app.video.LinkDecision
+import com.m3notes.app.video.LinkOutcome
+import com.m3notes.app.video.VideoHostCache
+import com.m3notes.app.video.decideLink
+import com.m3notes.app.video.rememberVerdict
 import com.m3.designsystem.components.M3Button
 import com.m3.designsystem.theme.M3Dimensions
 import com.m3.designsystem.components.M3Dialog
@@ -208,33 +211,44 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             TextButton(onClick = { reminderDialog = false }) { Text("Fermer") }
         } })
     var videoUrl by remember(currentId, vault) { mutableStateOf<String?>(null) }
-    var linkChoice by remember(currentId, vault) { mutableStateOf<String?>(null) }
+    // « Recherche… » discret : la détection dure au plus trois secondes.
+    var searching by remember { mutableStateOf(false) }
+    val hostCache = remember(activity) { VideoHostCache(activity.applicationContext) }
+    val scopeForLinks = rememberCoroutineScope()
     fun openLinkExternal(link: String) {
         runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
             .onFailure { Toast.makeText(activity, "Impossible d’ouvrir ce lien", Toast.LENGTH_LONG).show() }
     }
+    /**
+     * Appui sur un lien : lecture directe si c'est une vidéo, ouverture de la page
+     * sinon. Aucune carte intermédiaire.
+     *
+     * Dans le coffre, aucun site n'est contacté : le lien s'ouvre tel quel dans le
+     * navigateur, sauf lecteur connu dont l'URL est calculée hors ligne.
+     */
     fun onNoteLink(link: String) {
-        when (noteLinkAction(link, vault)) {
-            NoteLinkAction.PLAYER -> videoUrl = link
-            NoteLinkAction.CHOOSE -> linkChoice = link
-            NoteLinkAction.EXTERNAL -> openLinkExternal(link)
+        when (val decision = decideLink(link, if (vault) null else hostCache)) {
+            is LinkDecision.Instant -> videoUrl = link
+            is LinkDecision.CachedVideo -> videoUrl = decision.source
+            LinkDecision.OpenPage -> openLinkExternal(link)
+            LinkDecision.Probe -> {
+                if (vault) { openLinkExternal(link); return }
+                searching = true
+                scopeForLinks.launch {
+                    val outcome = rememberVerdict(link, hostCache)
+                    searching = false
+                    when (outcome) {
+                        is LinkOutcome.Player -> videoUrl = link
+                        LinkOutcome.Plain -> openLinkExternal(link)
+                    }
+                }
+            }
         }
-    }
-    linkChoice?.let { link ->
-        val known = knownVideoEmbed(link) != null
-        if (!vault || state.vaultKey != null) AlertDialog(onDismissRequest = { linkChoice = null },
-            title = { Text(if (known) "Ouvrir la vidéo du coffre ?" else "Ouvrir ce lien") },
-            text = { Text(if (vault) "Le site peut recevoir ton adresse IP et le lien choisi. Les autres informations de la note ne sont pas envoyées par le lecteur." else "Tu peux ouvrir le lien normalement ou chercher un lecteur vidéo compatible.") },
-            confirmButton = { TextButton(onClick = { linkChoice = null; videoUrl = link }) { Text(if (known) "Charger la vidéo" else "Chercher vidéo") } },
-            dismissButton = { Row {
-                TextButton(onClick = { linkChoice = null; openLinkExternal(link) }) { Text("Ouvrir ailleurs") }
-                TextButton(onClick = { linkChoice = null }) { Text("Annuler") }
-            } })
     }
     videoUrl?.let { selected ->
         if (!vault || state.vaultKey != null) VideoDialog(activity, draft.content, vault, initialUrl = selected, autoResolve = true) { videoUrl = null }
     }
-    LaunchedEffect(state.vaultKey, state.user?.uid) { if (vault && state.vaultKey == null) { videoUrl = null; linkChoice = null } }
+    LaunchedEffect(state.vaultKey, state.user?.uid) { if (vault && state.vaultKey == null) { videoUrl = null; searching = false } }
     var showVoice by remember { mutableStateOf(false) }
     var playback by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
     var playingId by remember { mutableStateOf<String?>(null) }
@@ -429,7 +443,19 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                 title = {
                     Column {
                         Text(if (vault) "Note du coffre" else "Note", fontSize = 12.sp, color = ink.copy(alpha = .65f))
-                        Text(status, fontSize = 12.sp, color = if (saveError != null) MaterialTheme.colorScheme.error else ink.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (searching) {
+                            // Indicateur discret pendant la détection d'un lecteur (≤ 3 s).
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = ink.copy(alpha = .75f)
+                                )
+                                Text("Recherche…", fontSize = 12.sp, color = ink.copy(alpha = .75f))
+                            }
+                        } else {
+                            Text(status, fontSize = 12.sp, color = if (saveError != null) MaterialTheme.colorScheme.error else ink.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 },
                 navigationIcon = { IconButton(onClick = ::leave) { Icon(AppIcons.ArrowLeft, "Retour") } },
