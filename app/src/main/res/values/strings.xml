@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">M3Notes</string>
+    <string name="widget_open_label">Ouvrir M3Notes</string>
     <string name="widget_description">Raccourci pour ouvrir M3Notes, sans afficher de note.</string>
 </resources>

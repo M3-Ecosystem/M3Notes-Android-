@@ -1,6 +1,6 @@
 # Plan de refonte visuelle — M3Notes Android × M3 Design System
 
-**Statut : décisions arrêtées, code non démarré.**
+**Statut : LOTS L0 À L6 RÉALISÉS ET VERTS EN CI.** Le détail de l'état d'avancement est en §12.
 Branche de travail : `arena/b6bcacf1-m3notes-android` (base `d597e0f`, `main`, version 0.5.3).
 Source d'identité visuelle : [M3-Ecosystem/M3DesignSystem](https://github.com/M3-Ecosystem/M3DesignSystem) (`main` = `5565ea5`, 0.4.0 de développement, non publié sur un dépôt Maven).
 
@@ -312,4 +312,47 @@ Tests visuels : option `Paparazzi`/`Roborazzi` à évaluer en L6 (captures de r�
 | **D5** | Corps des notes | **Serif conservé** en lecture ; reste de l'UI en Google Sans Flex |
 | **D6** | Navigation / Réglages | **Écran Réglages créé**, menu `⋮` réduit à 3 entrées |
 
-**Le lot L0 attend maintenant ta permission explicite de démarrer.** Aucune ligne de code produit ne sera écrite avant. Quand tu donnes le feu vert, je propose de livrer L0 seul, en une PR, pour que tu valides l'intégration du sous-module et la CI verte avant d'attaquer le thème (L1).
+Tous les lots ont été réalisés. Voir §12 pour l'état, ce qui reste à valider sur appareil et les écarts par rapport au plan initial.
+
+## 12. État d'avancement
+
+Tous les lots ont été livrés et validés par la CI (`Compile and test` vert à chaque étape :
+compilation du module DS + compilation de l'app + tests unitaires).
+
+| Lot | État | Commit marquant |
+|---|---|---|
+| L0 — Fondations | ✅ | sous-module `5565ea5`, `LICENSE`, `NOTICE.md`, CI |
+| L1 — Thème | ✅ | `M3NotesTheme` → `ReadYouTheme`, `NoteColors.kt`, `AppearanceSettings` |
+| L2 — Socle composants | ✅ | `Glass.kt` sans valeur en dur, `NoteTile`, `EmptyState` |
+| L3 — Accueil + navigation | ✅ | `M3NavigationBar`, `M3LargeTopBar`, `M3SearchField`, `M3ExtendedFab` |
+| L4 — Éditeur | ✅ | menus, confirmation, labels, saisie, barre d'outils |
+| L5 — Réglages + écrans | ✅ | `SettingsScreen` nouveau, menu `⋮` à 4 entrées |
+| L6 — Finitions | ✅ | widget, docs, contraste testé |
+
+### Écarts assumés par rapport au plan
+
+1. **Découpage de `EditorScreen` (731 l) non réalisé.** Le plan prévoyait 5 fichiers. Le fichier
+   reste monolithique : sa logique (brouillons, pièces jointes, rappels, vidéo, OCR) est trop
+   entremêlée pour être découpée sans risque de régression, et **aucun test d'interface n'existe
+   pour le couvrir**. Seuls les composants visuels ont été remplacés. À reprendre si un jour des
+   tests Compose sont ajoutés.
+2. **`M3ListDetail` (deux volets ≥ 840 dp) non branché.** Le `NavHost` actuel pousse des routes
+   plein écran ; passer à un affichage liste/détail demande de revoir la navigation, hors du
+   périmètre « visuel » retenu.
+3. **`M3PalettePicker` remplacé par deux `M3SegmentedButton`.** Le composant du DS exige la liste
+   `TonalPalettes` calculée à l'exécution ; deux rangées de trois boutons donnent le même choix
+   (6 palettes) avec moins de couplage.
+4. **Sélecteur de couleur et thème laissés dans l'éditeur.** L'éditeur contient encore les entrées
+   « Texte : petit/normal/grand » et le sélecteur de code : ce sont des réglages contextuels à la
+   note, pas des préférences globales. Les doublons avec l'écran Réglages sont assumés.
+5. **`assets/licenses/`** : Lucide et Haze conservent leurs fichiers ; les attributions du DS sont
+   dans `NOTICE.md` à la racine.
+
+### À valider sur appareil (Galaxy A16)
+
+- rendu des barres en verre au-dessus des surfaces ReadYou (empilement Haze + `Surface` du DS) ;
+- palette du fond d'écran : comportement quand `getWallpaperColors` renvoie `null` ;
+- contraste réel des notes en thème sombre AMOLED ;
+- lisibilité de `M3LargeTopBar` repliable pendant le défilement de la grille ;
+- widget raccourci après changement de palette (couleur fixe `#3C6A1C`, palette ReadYou non
+  disponible dans un layout XML).

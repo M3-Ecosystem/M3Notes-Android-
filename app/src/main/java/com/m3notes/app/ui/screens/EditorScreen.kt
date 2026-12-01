@@ -94,6 +94,7 @@ import com.m3notes.app.video.knownVideoEmbed
 import com.m3notes.app.video.noteLinkAction
 import com.m3notes.app.video.NoteLinkAction
 import com.m3.designsystem.components.M3Button
+import com.m3.designsystem.theme.M3Dimensions
 import com.m3.designsystem.components.M3Dialog
 import com.m3.designsystem.components.M3DropdownMenu
 import com.m3.designsystem.components.M3SelectionChip
@@ -510,8 +511,22 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                         }
                         IconButton(onClick = ::share) { Icon(AppIcons.Share, "Partager", tint = ink) }
                         Spacer(Modifier.weight(1f))
-                        Button(onClick = { editing = true }, shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = pageColor)) {
-                            Icon(AppIcons.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Modifier")
+                        // Le bouton suit les formes du thème actif (16 dp en M3 Original,
+                        // extraLarge en ReadYou) au lieu d'un rayon fixe.
+                        Surface(
+                            onClick = { editing = true },
+                            shape = MaterialTheme.shapes.large,
+                            color = ink,
+                            contentColor = pageColor
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(AppIcons.Edit, null, Modifier.size(18.dp))
+                                Text("Modifier", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -729,9 +744,28 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     }
 }
 
+/**
+ * Action de la barre d'outils de l'éditeur : icône au-dessus d'un libellé.
+ *
+ * La hauteur minimale vient de `M3Dimensions.buttonMinHeight` (48 dp), réhaussée
+ * à 56 dp pour loger l'icône et l'étiquette sans rogner.
+ */
 @Composable
-private fun EditorTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.height(56.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) {
+private fun EditorTool(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val minHeight = maxOf(M3Dimensions.buttonMinHeight, 56.dp)
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = minHeight),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) tint else tint.copy(alpha = .35f))
             Text(label, fontSize = 10.sp, color = if (enabled) tint else tint.copy(alpha = .35f), maxLines = 1)

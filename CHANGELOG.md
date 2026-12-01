@@ -1,3 +1,20 @@
+# Refonte visuelle — Design System M3
+
+Intégration de M3 Design System en sous-module et bascule de l'interface sur l'identité ReadYou.
+Aucune fonctionnalité retirée ; la logique métier (Firestore, Drive, coffre, lecteur, rappels,
+OCR, vidéo, exports) n'est pas modifiée.
+
+- `L0` sous-module `third_party/M3DesignSystem` @ `5565ea5`, `LICENSE` GPL-3.0, `NOTICE.md`,
+  CI GitHub Actions (configuration, compilation, tests unitaires, APK `optimized`).
+- `L1` thème ReadYou via `M3AdaptiveTheme` ; `AppearanceSettings` (palette 0–5, AMOLED, accent)
+  persisté dans DataStore ; palette de notes extraite dans `NoteColors.kt` avec contraste testé.
+- `L2` `Glass.kt` sans valeur en dur, `NoteTile` remplace `NoteCard`, `EmptyState` partagé.
+- `L3` barre de navigation basse, `M3LargeTopBar`, `M3SearchField`, `M3ExtendedFab`,
+  menu `⋮` réduit à quatre entrées.
+- `L4` éditeur sur les composants du DS (menu, confirmation, labels, saisie, barre d'outils).
+- `L5` nouvel écran Réglages (apparence, lecture, coffre, données, compte).
+- `L6` widget sur `colors.xml` et `strings.xml`, docs à jour.
+
 # 0.5.3 — lecteur depuis les liens
 
 Ouverture des vidéos compatibles directement depuis la note dans un lecteur en grand, suppression de l’ancienne entrée de menu. Voir `docs/NOTES-0.5.3.md`.

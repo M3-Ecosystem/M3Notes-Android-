@@ -1,1 +1,8 @@
-<resources><color name="ic_launcher_background">#1A73E8</color></resources>
+<resources>
+    <color name="ic_launcher_background">#1A73E8</color>
+    <!-- Couleurs du widget raccourci. Elles reprennent le vert historique de
+         M3Notes (palette personnalisée du Design System), la palette ReadYou
+         étant générée à l'exécution et donc indisponible dans un layout XML. -->
+    <color name="widget_background">#3C6A1C</color>
+    <color name="widget_text">#FFFFFF</color>
+</resources>

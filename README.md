@@ -3,6 +3,51 @@
 Application Android native de M3Notes : Kotlin, Jetpack Compose, Firebase Auth/Firestore, Google Drive.
 Aucune WebView, aucun jeu NoteSkills, aucune fonctionnalité IA.
 
+
+## Refonte visuelle — Design System M3 (branche `arena/b6bcacf1-m3notes-android`)
+
+L'interface est désormais bâtie sur [M3 Design System](https://github.com/M3-Ecosystem/M3DesignSystem),
+intégré comme **sous-module Git** (`third_party/M3DesignSystem`, épinglé au commit `5565ea5`).
+L'identité visuelle est celle de **ReadYou** : palette tonale générée, Google Sans Flex,
+formes jusqu'à 32 dp et mouvement expressif.
+
+- **Thème** : `ui/theme/M3NotesTheme.kt` délègue à `M3AdaptiveTheme(style = ReadYou)`. Aucune
+  couleur, forme ou typographie n'est plus recopiée dans l'application.
+- **Palette de notes** : les douze couleurs restent une identité produit, isolées dans
+  `ui/theme/NoteColors.kt` (`noteContainer`, `noteEditorContainer`, `noteInk`) et vérifiées
+  automatiquement pour le contraste WCAG AA (`NoteColorsContrastTest`).
+- **Navigation** : une barre basse remplace les boutons empilés de la barre haute
+  (Notes / Favoris / Archives / Coffre / Réglages).
+- **Nouvel écran Réglages** : apparence (thème, palette, AMOLED), lecture, coffre, données, compte.
+  Le menu `⋮` ne garde plus que quatre entrées.
+- **Flou (Haze)** : conservé sur les barres et les dialogues, mais `ui/components/Glass.kt` en est
+  le seul point de décision et ne fixe plus rien en dur.
+
+### Prérequis de build
+
+Le sous-module doit être récupéré avant toute compilation :
+
+```bash
+git submodule update --init --recursive
+./gradlew :app:assembleOptimized
+```
+
+Sans cette commande, Gradle échoue sur `:m3-design-system` (dossier vide).
+
+### Conséquence de licence
+
+M3 Design System est distribué sous **GPL-3.0** (il dérive de ReadYou). M3Notes, qui le lie,
+est donc sous GPL-3.0 : voir `LICENSE` et `NOTICE.md`. Ce projet est **personnel et n'est
+jamais distribué** ; ces fichiers existent pour l'exactitude des attributions.
+
+### Montée de version du Design System
+
+```bash
+git -C third_party/M3DesignSystem fetch
+git -C third_party/M3DesignSystem checkout <sha>
+git add third_party/M3DesignSystem && git commit -m "build: monte le Design System à <sha>"
+```
+
 ## État
 
 Version de test **0.4.1** — APK d’évaluation non optimisé et non débogable, signé avec la clé de test existante. Interface du lecteur de fichiers harmonisée avec les notes : à valider sur appareil.
