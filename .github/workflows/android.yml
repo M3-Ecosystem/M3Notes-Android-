@@ -188,9 +188,26 @@ jobs:
         # R8 manque de tas avec les 900 Mo de gradle.properties : on impose la
         # mémoire en argument (GRADLE_OPTS n'atteint pas le démon lancé par
         # setup-gradle). Le runner dispose de 16 Go.
-        run: >-
-          gradle :app:assembleOptimized --no-daemon --stacktrace
-          -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: |
+          set -o pipefail
+          gradle :app:assembleOptimized --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+            2>&1 | tee /tmp/build.log
+          EXIT=${PIPESTATUS[0]}
+          if [ "$EXIT" -ne 0 ]; then
+            # Les logs Actions ne sont pas toujours exploitables à distance :
+            # on remonte les causes probables en annotation, lisibles par API.
+            {
+              echo "## Échec de la compilation"
+              echo '```'
+              grep -iE "FAILURE|error:|keystore|signing|Caused by|Execution failed" /tmp/build.log | head -40
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < <(grep -iE "keystore|signing|Caused by:|Execution failed for|> A failure occurred|error:" /tmp/build.log | head -5)
+            exit "$EXIT"
+          fi
 
       # L'empreinte du certificat de signature est une donnée publique : elle est
       # lisible dans l'APK. On l'affiche pour pouvoir l'enregistrer dans Firebase

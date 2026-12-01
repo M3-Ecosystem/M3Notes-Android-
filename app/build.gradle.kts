@@ -30,10 +30,13 @@ android {
     //   3. "android", convention de la clé de debug Android
     val projectDebugKeystore = rootProject.file(".signing/debug.keystore")
 
-    fun secret(name: String, fallback: String): String =
-        (project.findProperty(name) as String?)
-            ?: System.getenv(name.uppercase().replace('-', '_'))
-            ?: fallback
+    fun secret(name: String, fallback: String): String {
+        val env = name.uppercase().replace('-', '_')
+        val value = (project.findProperty(name) as String?) ?: System.getenv(env)
+        val used = if (value.isNullOrBlank()) fallback else value
+        logger.lifecycle("[signing] $name <- ${if (value.isNullOrBlank()) "valeur par défaut" else "secret fourni"} (${used.length} caractères)")
+        return used
+    }
 
     signingConfigs {
         getByName("debug") {
