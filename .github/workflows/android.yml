@@ -155,8 +155,25 @@ jobs:
         if: env.DEBUG_KEYSTORE_B64 != ''
         run: |
           mkdir -p .signing
-          echo "$DEBUG_KEYSTORE_B64" | base64 -d > .signing/debug.keystore
-          echo "Clé de debug du dépôt restaurée."
+          printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > .signing/debug.keystore || {
+            echo "::error::DEBUG_KEYSTORE_B64 n'est pas du base64 valide."
+            exit 1
+          }
+          # Un keystore tronqué donnerait une signature incorrecte, découverte
+          # seulement au moment de l'installation : on échoue ici, clairement.
+          if ! keytool -list -keystore .signing/debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+            echo "::error::Keystore illisible. Attendu : alias androiddebugkey, mot de passe android."
+            exit 1
+          fi
+          echo "Clé de debug restaurée et validée (alias androiddebugkey)."
+          # L'empreinte est publique. Elle est comparée à celle de Firebase dans
+          # le résumé du run, pour voir d'un coup d'œil si la clé est la bonne.
+          echo "### Clé de signature restaurée" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore .signing/debug.keystore -storepass android -alias androiddebugkey \
+            | grep -Ei "^(Alias|Valid|SHA1|SHA-1|SHA256|SHA-256|Owner)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "Attendu pour Google Sign-In : 5C:AC:82:88:25:F8:0F:26:B5:92:21:F9:B8:6D:31:0E:A8:05:03:0F" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assemble optimized APK
         # R8 manque de tas avec les 900 Mo de gradle.properties : on impose la
