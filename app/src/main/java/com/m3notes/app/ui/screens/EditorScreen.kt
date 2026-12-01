@@ -93,6 +93,11 @@ import com.m3notes.app.video.VideoDialog
 import com.m3notes.app.video.knownVideoEmbed
 import com.m3notes.app.video.noteLinkAction
 import com.m3notes.app.video.NoteLinkAction
+import com.m3.designsystem.components.M3Button
+import com.m3.designsystem.components.M3Dialog
+import com.m3.designsystem.components.M3DropdownMenu
+import com.m3.designsystem.components.M3SelectionChip
+import com.m3.designsystem.components.M3TextField
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassDialog
@@ -431,7 +436,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     if (editing) IconButton(enabled = !saving, onClick = { persist { keyboard?.hide(); editing = false } }) { Icon(AppIcons.Check, "Enregistrer et lire") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(AppIcons.MoreVert, "Menu") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(12.dp)) {
+                        M3DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (!editing) {
                                 if (currentId != "new") {
                                     DropdownMenuItem(text = { Text("Lecture Markdown" + if (codeMode == null) " ✓" else "") }, onClick = {
@@ -665,22 +670,25 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             Text("Labels", style = MaterialTheme.typography.labelLarge)
             if (draft.labels.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 draft.labels.forEach { label ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.clickable { draft = draft.copy(labels = draft.labels - label) }) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(label, fontSize = 13.sp); Icon(AppIcons.X, "Retirer $label", Modifier.size(14.dp))
-                        }
-                    }
+                    // Le chip du DS remplace la surface bricolée : taper retire le label.
+                    M3SelectionChip(
+                        label = label,
+                        selected = true,
+                        onClick = { draft = draft.copy(labels = draft.labels - label) }
+                    )
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(newLabel, { newLabel = it }, singleLine = true, placeholder = { Text("Nouveau label") }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f))
+                Box(Modifier.weight(1f)) {
+                    M3TextField(value = newLabel, onValueChange = { newLabel = it }, label = "Nouveau label")
+                }
                 IconButton(enabled = newLabel.isNotBlank(), onClick = ::addLabel) { Icon(AppIcons.Add, "Ajouter le label") }
             }
             val suggestions = state.notes.filter { !it.isVault }.flatMap { it.labels }.distinct().filter { it !in draft.labels && it.contains(newLabel, ignoreCase = true) }.take(6)
             if (suggestions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 suggestions.forEach { label -> TextButton(onClick = { draft = draft.copy(labels = (draft.labels + label).distinct()); newLabel = "" }) { Text(label) } }
             }
-            Button(onClick = { optionsSheet = false }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Terminé") }
+            M3Button(text = "Terminé", onClick = { optionsSheet = false }, modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -698,7 +706,10 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                             Text(version.title.ifBlank { "Sans titre" }, fontWeight = FontWeight.SemiBold)
                             Text(version.savedAt?.let { SimpleDateFormat("d MMM yyyy HH:mm", Locale.FRANCE).format(Date(it)) } ?: "Date inconnue", style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { vm.restoreHistory(note, version); historyDialog = false; onBack() }) { Text("Restaurer cette version") }
+                            M3Button(
+                                text = "Restaurer cette version",
+                                onClick = { vm.restoreHistory(note, version); historyDialog = false; onBack() }
+                            )
                         }
                     }
                 }
@@ -707,16 +718,14 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     }
 
     confirmAction?.let { action ->
-        GlassDialog(haze, onDismiss = { confirmAction = null }) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(confirmTitle, style = MaterialTheme.typography.titleMedium)
-                Text(confirmMessage, style = MaterialTheme.typography.bodyMedium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { confirmAction = null }) { Text("Annuler") }
-                    Button(onClick = { confirmAction = null; action() }, shape = RoundedCornerShape(10.dp)) { Text("Confirmer") }
-                }
-            }
-        }
+        M3Dialog(
+            title = confirmTitle,
+            message = confirmMessage,
+            confirmText = "Confirmer",
+            dismissText = "Annuler",
+            onConfirm = { confirmAction = null; action() },
+            onDismiss = { confirmAction = null }
+        )
     }
 }
 
