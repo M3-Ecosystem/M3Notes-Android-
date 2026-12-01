@@ -25,7 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m3notes.app.core.Note
-import com.m3notes.app.ui.theme.noteColor
+import com.m3notes.app.ui.theme.noteContainer
 import com.m3notes.app.ui.theme.noteInk
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -44,7 +44,7 @@ fun NoteCard(
             .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(12.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = noteColor(note.color, dark), contentColor = ink),
+        colors = CardDefaults.cardColors(containerColor = noteContainer(note.color, dark), contentColor = ink),
         elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 4.dp else 1.dp)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -101,9 +101,9 @@ import com.m3notes.app.ui.components.MarkdownText
 import com.m3notes.app.ui.components.VoiceNoteDialog
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
-import com.m3notes.app.ui.theme.noteColor
+import com.m3notes.app.ui.theme.noteContainer
 import com.m3notes.app.ui.theme.noteColorName
-import com.m3notes.app.ui.theme.noteEditorColor
+import com.m3notes.app.ui.theme.noteEditorContainer
 import com.m3notes.app.ui.theme.noteInk
 import com.m3notes.app.ui.theme.notePalette
 import kotlinx.coroutines.launch
@@ -143,7 +143,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         mutableStateOf(state.user?.uid?.takeIf { currentId != "new" }?.let { modeStore.get(it, currentId, vault) })
     }
     val readingScale = when (state.readingSize) { "small" -> 0.875f; "large" -> 1.25f; else -> 1f }
-    val pageColor = noteEditorColor(draft.color, state.dark)
+    val pageColor = noteEditorContainer(draft.color, state.dark)
     val ink = noteInk(draft.color, state.dark)
     // Restore theme-wide bar contrast when the editor leaves the composition.
     DisposableEffect(activity, state.dark) {
@@ -657,7 +657,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 notePalette.forEach { color ->
                     Box(Modifier.size(40.dp).clip(CircleShape).clickable { draft = draft.copy(color = color) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteColor(color, state.dark)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteContainer(color, state.dark)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
                     }
                 }
             }

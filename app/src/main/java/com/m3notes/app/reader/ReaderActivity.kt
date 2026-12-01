@@ -31,7 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,8 +50,9 @@ import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.MarkdownText
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
+import com.m3notes.app.ui.theme.AppearanceSettings
 import com.m3notes.app.ui.theme.M3NotesTheme
-import com.m3notes.app.ui.theme.noteEditorColor
+import com.m3notes.app.ui.theme.noteEditorContainer
 import com.m3notes.app.ui.theme.noteInk
 import kotlinx.coroutines.launch
 
@@ -77,13 +80,25 @@ class ReaderActivity : ComponentActivity() {
                 "large" -> 1.25f
                 else -> 1f
             }
+            // Mêmes réglages d'apparence que l'écran principal : la palette ReadYou,
+            // l'AMOLED et l'accent viennent du même DataStore.
+            val appearance = AppearanceSettings(
+                paletteIndex = AppearanceSettings.normalizePalette(
+                    preferences[intPreferencesKey("appearance_palette_index")]
+                        ?: AppearanceSettings.DEFAULT_PALETTE_INDEX
+                ),
+                amoled = preferences[booleanPreferencesKey("appearance_amoled")] ?: false,
+                accent = preferences[stringPreferencesKey("appearance_accent")]?.let { hex ->
+                    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+                }
+            )
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            M3NotesTheme(dark) { ReaderScreen(dark, readingScale) }
+            M3NotesTheme(dark, appearance) { ReaderScreen(dark, readingScale) }
         }
     }
 
@@ -103,7 +118,7 @@ class ReaderActivity : ComponentActivity() {
             onDispose { auth.removeAuthStateListener(listener) }
         }
         var confirmExit by remember { mutableStateOf(false) }
-        val pageColor = noteEditorColor("DEFAULT", dark)
+        val pageColor = noteEditorContainer("DEFAULT", dark)
         val ink = noteInk("DEFAULT", dark)
         val haze = rememberGlassState()
         fun exit() { if (!s.saving) { if (s.editing && !s.created) confirmExit = true else finish() } }

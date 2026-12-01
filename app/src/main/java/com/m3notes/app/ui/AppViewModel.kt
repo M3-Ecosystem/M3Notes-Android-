@@ -7,8 +7,10 @@ import android.net.Uri
 import android.content.res.Configuration
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseUser
@@ -25,6 +27,7 @@ import com.m3notes.app.data.DraftStore
 import com.m3notes.app.data.FolderItem
 import com.m3notes.app.data.NotesRepository
 import com.m3notes.app.data.VaultRepository
+import com.m3notes.app.ui.theme.AppearanceSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -49,6 +52,11 @@ internal val Application.dataStore by preferencesDataStore("m3notes-settings")
 private val THEME = stringPreferencesKey("theme_mode")
 private val READING_SIZE = stringPreferencesKey("reading_size")
 private val NUMBERED_CARDS = booleanPreferencesKey("numbered_cards")
+// Apparence — ajouté par la refonte Design System. Les valeurs existantes
+// (theme_mode, reading_size, numbered_cards) ne changent pas.
+private val PALETTE_INDEX = intPreferencesKey("appearance_palette_index")
+private val AMOLED = booleanPreferencesKey("appearance_amoled")
+private val ACCENT = stringPreferencesKey("appearance_accent")
 
 data class PendingExport(val filename: String, val mimeType: String, val bytes: ByteArray)
 data class PendingAttachmentDownload(val attachment: Attachment, val vault: Boolean, val userId: String)
@@ -60,6 +68,8 @@ data class UiState(
     val notesError: String? = null,
     val dark: Boolean = false,
     val themeMode: String = "system",
+    /** Palette, AMOLED et accent du thème ReadYou (voir ui/theme/M3NotesTheme.kt). */
+    val appearance: AppearanceSettings = AppearanceSettings(),
     val readingSize: String = "normal",
     val numberedCards: Boolean = true,
     val draftError: String? = null,
@@ -109,7 +119,21 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             app.dataStore.data.collect { prefs ->
                 val mode = prefs[THEME]?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
-                _state.update { it.copy(themeMode = mode, dark = if (mode == "system") systemDark else mode == "dark", readingSize = prefs[READING_SIZE]?.takeIf { size -> size in setOf("small", "normal", "large") } ?: "normal", numberedCards = prefs[NUMBERED_CARDS] ?: true) }
+                _state.update {
+                    it.copy(
+                        themeMode = mode,
+                        dark = if (mode == "system") systemDark else mode == "dark",
+                        readingSize = prefs[READING_SIZE]?.takeIf { size -> size in setOf("small", "normal", "large") } ?: "normal",
+                        numberedCards = prefs[NUMBERED_CARDS] ?: true,
+                        appearance = AppearanceSettings(
+                            paletteIndex = AppearanceSettings.normalizePalette(
+                                prefs[PALETTE_INDEX] ?: AppearanceSettings.DEFAULT_PALETTE_INDEX
+                            ),
+                            amoled = prefs[AMOLED] ?: false,
+                            accent = prefs[ACCENT]?.let { hex -> runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull() }
+                        )
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -157,6 +181,24 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setNumberedCards(enabled: Boolean) = viewModelScope.launch {
         app.dataStore.edit { it[NUMBERED_CARDS] = enabled }
+    }
+
+    // --- Apparence (refonte Design System) -----------------------------------
+    // Trois setters additifs : aucune méthode existante n'est modifiée.
+
+    fun setPaletteIndex(index: Int) = viewModelScope.launch {
+        app.dataStore.edit { it[PALETTE_INDEX] = AppearanceSettings.normalizePalette(index) }
+    }
+
+    fun setAmoled(enabled: Boolean) = viewModelScope.launch {
+        app.dataStore.edit { it[AMOLED] = enabled }
+    }
+
+    /** @param hex couleur au format `#RRGGBB`, ou null pour revenir à la palette seule. */
+    fun setAccent(hex: String?) = viewModelScope.launch {
+        app.dataStore.edit {
+            if (hex == null) it.remove(ACCENT) else it[ACCENT] = hex
+        }
     }
 
     private fun draftChannel(user: String, noteId: String, vault: Boolean): Channel<DraftCommand> {

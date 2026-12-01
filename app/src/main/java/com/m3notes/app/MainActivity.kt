@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !state.dark
                 }
             }
-            M3NotesTheme(state.dark) {
+            M3NotesTheme(state.dark, state.appearance) {
                 val snackbar = remember { SnackbarHostState() }
                 val nav = rememberNavController()
                 LaunchedEffect(state.message) {
