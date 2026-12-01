@@ -18,11 +18,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.m3.designsystem.components.M3Button
 import com.m3.designsystem.components.M3SegmentedButton
 import com.m3.designsystem.components.M3SegmentOption
 import com.m3.designsystem.components.M3SectionHeader
@@ -36,6 +40,7 @@ import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
 import com.m3notes.app.ui.theme.AppearanceSettings
+import com.m3notes.app.video.VideoHostCache
 
 /**
  * Écran Réglages — nouveau avec la refonte.
@@ -168,6 +173,23 @@ fun SettingsScreen(
                 description = "Encadre les suites numérotées reconnaissables en lecture.",
                 checked = state.numberedCards,
                 onCheckedChange = vm::setNumberedCards
+            )
+
+            // Mémoire des domaines visités lors d'un appui sur un lien de note.
+            // La vider force une nouvelle analyse : utile si un site a changé
+            // d'avis (vidéo ajoutée ou retirée).
+            val hostCache = remember(activity) { VideoHostCache(activity.applicationContext) }
+            var memorised by remember { mutableIntStateOf(hostCache.size()) }
+            M3SettingItem(
+                title = "Lecteurs vidéo mémorisés",
+                description = if (memorised == 0) "Aucun site analysé pour l’instant." else
+                    "$memorised site(s) : appui direct sans nouvelle recherche.",
+                icon = { Icon(AppIcons.Visibility, contentDescription = null) },
+                trailing = {
+                    if (memorised > 0) M3Button(text = "Oublier", onClick = {
+                        hostCache.clear(); memorised = 0
+                    })
+                }
             )
 
             // --- Coffre ------------------------------------------------------

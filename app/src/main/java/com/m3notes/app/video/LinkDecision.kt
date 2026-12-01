@@ -14,7 +14,7 @@ import android.content.Context
  * Stockage en `SharedPreferences`, effaçable depuis les Réglages. Aucune donnée
  * n'est envoyée nulle part. Entrées de plus de 30 jours ignorées puis purgées.
  */
-internal class VideoHostCache(context: Context) {
+class VideoHostCache(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("video-hosts", Context.MODE_PRIVATE)
 
