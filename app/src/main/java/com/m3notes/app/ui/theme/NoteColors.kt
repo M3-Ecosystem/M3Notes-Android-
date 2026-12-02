@@ -51,13 +51,13 @@ fun noteTone(dark: Boolean, amoled: Boolean): NoteTone = when {
 /**
  * Clarté CIE (L*, 0–100) du fond de page dans un mode donné.
  *
- * Ces trois valeurs sont celles que produit le Design System : `neutral 99`
- * en clair, `neutral 10` en sombre, et le noir pur en AMOLED une fois que les
- * écrans peignent leur fond avec `surface` au lieu de `background`.
+ * Ces trois valeurs sont celles du fond de page réel après
+ * `M3NotesTheme.unifiedSurfaceScheme` : `neutral 98` en clair, `neutral 6` en
+ * sombre, et le noir pur en AMOLED.
  */
 private fun pageLightness(tone: NoteTone): Double = when (tone) {
-    NoteTone.Light -> 99.0
-    NoteTone.Dark -> 9.7
+    NoteTone.Light -> 98.2
+    NoteTone.Dark -> 5.4
     NoteTone.Amoled -> 0.0
 }
 

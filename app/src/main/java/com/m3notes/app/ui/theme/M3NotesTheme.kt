@@ -2,7 +2,6 @@ package com.m3notes.app.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -78,7 +77,7 @@ fun M3NotesTheme(
         readYouAmoled = appearance.amoled,
         content = {
             CompositionLocalProvider(LocalAppearance provides appearance) {
-                MaterialTheme(colorScheme = unifiedSurfaceScheme(MaterialTheme.colorScheme, appearance.amoled)) {
+                MaterialTheme(colorScheme = unifiedSurfaceScheme(MaterialTheme.colorScheme, dark, appearance.amoled)) {
                     content()
                 }
             }
@@ -110,69 +109,24 @@ fun M3NotesTheme(
  * continuent de décider de la teinte.
  *
  * @param scheme palette produite par le Design System.
- * @param amoled réglage AMOLED, actif seulement en thème sombre.
+ * @param dark thème sombre ; hors thème sombre le réglage AMOLED n'a aucun effet.
+ * @param amoled réglage AMOLED.
  */
-internal fun unifiedSurfaceScheme(scheme: ColorScheme, amoled: Boolean): ColorScheme {
-    val frozen = scheme.copy(background = scheme.surface)
-    if (!amoled) return frozen
+internal fun unifiedSurfaceScheme(scheme: ColorScheme, dark: Boolean, amoled: Boolean): ColorScheme {
+    // 1. Le fond de page devient la surface. Fait dans tous les cas.
+    val base = scheme.copy(background = scheme.surface)
+    if (!dark || !amoled) return base
 
-    // Même noir pur que le Design System, avec la même progression de clarté
-    // pour que les surfaces restent distinguables les unes des autres.
-    val containers = listOf(
-        Color(0xFF000000), // surfaceContainerLowest
-        Color(0xFF0B0B0A), // surfaceContainerLow
-        Color(0xFF0E0E0D), // surfaceContainer
-        Color(0xFF141413), // surfaceContainerHigh
-        Color(0xFF1B1B19)  // surfaceContainerHighest
-    )
-    return darkColorScheme(
-        primary = scheme.primary,
-        onPrimary = scheme.onPrimary,
-        primaryContainer = scheme.primaryContainer,
-        onPrimaryContainer = scheme.onPrimaryContainer,
-        inversePrimary = scheme.inversePrimary,
-        secondary = scheme.secondary,
-        onSecondary = scheme.onSecondary,
-        secondaryContainer = scheme.secondaryContainer,
-        onSecondaryContainer = scheme.onSecondaryContainer,
-        tertiary = scheme.tertiary,
-        onTertiary = scheme.onTertiary,
-        tertiaryContainer = scheme.tertiaryContainer,
-        onTertiaryContainer = scheme.onTertiaryContainer,
+    // 2. AMOLED : noir pur, avec la même progression de clarté que le Design
+    //    System pour que les surfaces secondaires restent distinguables.
+    return base.copy(
         background = Color.Black,
-        onBackground = scheme.onBackground,
         surface = Color.Black,
-        onSurface = scheme.onSurface,
-        surfaceVariant = scheme.surfaceVariant,
-        onSurfaceVariant = scheme.onSurfaceVariant,
-        surfaceTint = scheme.surfaceTint,
-        inverseSurface = scheme.inverseSurface,
-        inverseOnSurface = scheme.inverseOnSurface,
-        error = scheme.error,
-        onError = scheme.onError,
-        errorContainer = scheme.errorContainer,
-        onErrorContainer = scheme.onErrorContainer,
-        outline = scheme.outline,
-        outlineVariant = scheme.outlineVariant,
-        scrim = scheme.scrim,
-        surfaceBright = Color(0xFF232322),
         surfaceDim = Color.Black,
-        surfaceContainerLowest = containers[0],
-        surfaceContainerLow = containers[1],
-        surfaceContainer = containers[2],
-        surfaceContainerHigh = containers[3],
-        surfaceContainerHighest = containers[4],
-        primaryFixed = scheme.primaryFixed,
-        primaryFixedDim = scheme.primaryFixedDim,
-        onPrimaryFixed = scheme.onPrimaryFixed,
-        onPrimaryFixedVariant = scheme.onPrimaryFixedVariant,
-        secondaryFixed = scheme.secondaryFixed,
-        secondaryFixedDim = scheme.secondaryFixedDim,
-        onSecondaryFixed = scheme.onSecondaryFixed,
-        onSecondaryFixedVariant = scheme.onSecondaryFixedVariant,
-        tertiaryFixed = scheme.tertiaryFixed,
-        tertiaryFixedDim = scheme.tertiaryFixedDim,
-        onTertiaryFixed = scheme.onTertiaryFixed,
-        onTertiaryFixedVariant = scheme.onTertiaryFixedVariant
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = Color(0xFF0B0B0A),
+        surfaceContainer = Color(0xFF0E0E0D),
+        surfaceContainerHigh = Color(0xFF141413),
+        surfaceContainerHighest = Color(0xFF1B1B19)
     )
 }

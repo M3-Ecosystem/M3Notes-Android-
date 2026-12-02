@@ -60,12 +60,13 @@ fun NoteTile(
     modifier: Modifier = Modifier
 ) {
     val ink = noteInk(note.color, dark)
+    val container = noteContainer(note.color, dark, amoled)
     val shape = MaterialTheme.shapes.extraLarge
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(noteContainer(note.color, dark, amoled), shape)
+            .background(container, shape)
             .then(
                 if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
                 else Modifier

@@ -24,9 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.material3.LocalAppBarColors
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +38,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.m3.designsystem.components.M3Banner
 import com.m3.designsystem.components.M3DropdownMenu
 import com.m3.designsystem.components.M3ExtendedFab
-import com.m3.designsystem.components.M3LargeTopBar
 import com.m3.designsystem.components.M3NavigationBar
 import com.m3.designsystem.components.M3NavigationItem
 import com.m3.designsystem.components.M3SearchField
@@ -51,7 +48,7 @@ import com.m3notes.app.ui.components.EmptyState
 import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.NoteTile
 import com.m3notes.app.ui.components.glass
-import com.m3notes.app.ui.components.glassBarColors
+import com.m3notes.app.ui.components.GlassLargeTopBar
 import com.m3notes.app.ui.components.rememberGlassState
 
 private fun screenTitle(viewMode: String): String = when (viewMode) {
@@ -121,11 +118,7 @@ fun NotesScreen(
         hazeState = haze,
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            // M3LargeTopBar du Design System n'expose pas `colors` (sous-module
-            // figé) : on garde le composant pour sa typographie et son repli au
-            // défilement, et on annule sa peinture par composition.
-            CompositionLocalProvider(LocalAppBarColors provides glassBarColors()) {
-                M3LargeTopBar(
+            GlassLargeTopBar(
                 title = title,
                 modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
                 scrollBehavior = scrollBehavior,
@@ -183,8 +176,7 @@ fun NotesScreen(
                         }
                     }
                 }
-                )
-            }
+            )
         },
         bottomBar = {
             if (!selection) {

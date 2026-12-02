@@ -155,6 +155,10 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     val readingScale = when (state.readingSize) { "small" -> 0.875f; "large" -> 1.25f; else -> 1f }
     // L'AMOLED change la clarté du fond, donc la couleur de la page d'édition.
     val pageColor = noteEditorContainer(draft.color, state.dark, state.appearance.amoled)
+    // Capturé hors du défilement : l'intérieur d'un LazyColumn ne doit pas
+    // observer d'état, sinon chaque frappe recompose toutes les lignes.
+    val noteDark = state.dark
+    val noteAmoled = state.appearance.amoled
     val ink = noteInk(draft.color, state.dark)
     // Restore theme-wide bar contrast when the editor leaves the composition.
     DisposableEffect(activity, state.dark) {
@@ -705,7 +709,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 notePalette.forEach { color ->
                     Box(Modifier.size(40.dp).clip(CircleShape).clickable { draft = draft.copy(color = color) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteContainer(color, state.dark, state.appearance.amoled)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteContainer(color, noteDark, noteAmoled)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
                     }
                 }
             }

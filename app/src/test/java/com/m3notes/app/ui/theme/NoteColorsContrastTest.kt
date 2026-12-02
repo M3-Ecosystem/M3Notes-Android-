@@ -126,10 +126,15 @@ class NoteColorsContrastTest {
         }
     }
 
-    /** Fonds de page de référence, alignés sur `unifiedSurfaceScheme`. */
+    /**
+     * Fonds de page de référence : ce que `unifiedSurfaceScheme` produit pour
+     * la palette par défaut de l'application. Si le thème change de fond, ces
+     * trois valeurs doivent être mises à jour — c'est volontaire, cela force à
+     * revérifier les cartes.
+     */
     private fun pageBackground(tone: NoteTone): Color = when (tone) {
-        NoteTone.Light -> Color(0xFFFCFCFC)
-        NoteTone.Dark -> Color(0xFF1B1B19)
+        NoteTone.Light -> Color(0xFFFAFAFA)
+        NoteTone.Dark -> Color(0xFF121212)
         NoteTone.Amoled -> Color(0xFF000000)
     }
 

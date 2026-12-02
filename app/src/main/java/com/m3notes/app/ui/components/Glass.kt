@@ -4,14 +4,19 @@ import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -106,6 +111,51 @@ fun glassBarColors(content: Color = Color.Unspecified): TopAppBarColors =
         navigationIconContentColor = content,
         actionIconContentColor = content
     )
+
+/**
+ * Grande barre haute de l'application : titre agrandi, repliable au défilement.
+ *
+ * Reproduit `M3LargeTopBar` du Design System, à une différence près, décisive
+ * ici : elle peint **toujours** un fond transparent, y compris une fois le
+ * contenu défilé. Le composant du Design System laisse Material 3 choisir la
+ * couleur (`surface` puis `surfaceContainer` au défilement), ce qui faisait
+ * changer la barre de teinte en cours de route et diverger « Notes »
+ * (`#1F1F1D`) de « Favoris » (`#131311`) en thème sombre, alors que les deux
+ * écrans utilisent le même composant. Le Design System est un sous-module figé :
+ * la variante vit donc ici plutôt que chez lui.
+ *
+ * Le verre ([glass]) décide seul de la teinte, sur la surface du thème.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GlassLargeTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    scrollBehavior: TopAppBarScrollBehavior? = null
+) {
+    LargeTopAppBar(
+        title = {
+            Column {
+                Text(title, style = MaterialTheme.typography.displaySmall)
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        modifier = modifier,
+        navigationIcon = navigationIcon,
+        actions = actions,
+        colors = glassBarColors(),
+        scrollBehavior = scrollBehavior
+    )
+}
 
 /** Marque le contenu à flouter. Utiliser [GlassScaffold] plutôt qu'un appel direct. */
 fun Modifier.glassSource(state: HazeState): Modifier = this.hazeSource(state)
