@@ -24,7 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.LocalAppBarColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +51,7 @@ import com.m3notes.app.ui.components.EmptyState
 import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.NoteTile
 import com.m3notes.app.ui.components.glass
+import com.m3notes.app.ui.components.glassBarColors
 import com.m3notes.app.ui.components.rememberGlassState
 
 private fun screenTitle(viewMode: String): String = when (viewMode) {
@@ -116,9 +119,13 @@ fun NotesScreen(
 
     GlassScaffold(
         hazeState = haze,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            M3LargeTopBar(
+            // M3LargeTopBar du Design System n'expose pas `colors` (sous-module
+            // figé) : on garde le composant pour sa typographie et son repli au
+            // défilement, et on annule sa peinture par composition.
+            CompositionLocalProvider(LocalAppBarColors provides glassBarColors()) {
+                M3LargeTopBar(
                 title = title,
                 modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
                 scrollBehavior = scrollBehavior,
@@ -176,7 +183,8 @@ fun NotesScreen(
                         }
                     }
                 }
-            )
+                )
+            }
         },
         bottomBar = {
             if (!selection) {
@@ -318,6 +326,7 @@ fun NotesScreen(
                         NoteTile(
                             note = note,
                             dark = state.dark,
+                            amoled = state.appearance.amoled,
                             selected = note.id in state.selectedIds,
                             selectionMode = selection,
                             onClick = {

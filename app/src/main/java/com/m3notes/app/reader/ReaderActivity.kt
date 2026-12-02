@@ -49,9 +49,11 @@ import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.MarkdownText
 import com.m3notes.app.ui.components.glass
+import com.m3notes.app.ui.components.glassBarColors
 import com.m3notes.app.ui.components.rememberGlassState
 import com.m3notes.app.ui.theme.AppearanceSettings
 import com.m3notes.app.ui.theme.M3NotesTheme
+import com.m3notes.app.ui.theme.LocalAppearance
 import com.m3notes.app.ui.theme.noteEditorContainer
 import com.m3notes.app.ui.theme.noteInk
 import kotlinx.coroutines.launch
@@ -118,7 +120,7 @@ class ReaderActivity : ComponentActivity() {
             onDispose { auth.removeAuthStateListener(listener) }
         }
         var confirmExit by remember { mutableStateOf(false) }
-        val pageColor = noteEditorContainer("DEFAULT", dark)
+        val pageColor = noteEditorContainer("DEFAULT", dark, LocalAppearance.current.amoled)
         val ink = noteInk("DEFAULT", dark)
         val haze = rememberGlassState()
         fun exit() { if (!s.saving) { if (s.editing && !s.created) confirmExit = true else finish() } }
@@ -133,8 +135,7 @@ class ReaderActivity : ComponentActivity() {
             topBar = {
                 TopAppBar(
                     modifier = Modifier.glass(haze, pageColor),
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent,
-                        titleContentColor = ink, navigationIconContentColor = ink, actionIconContentColor = ink),
+                    colors = glassBarColors(ink),
                     title = {
                         Column {
                             Text(if (s.name == "Texte partagé") "Texte partagé" else "Fichier", fontSize = 12.sp, color = ink.copy(alpha = .65f))

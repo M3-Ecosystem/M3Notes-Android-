@@ -109,6 +109,7 @@ import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.MarkdownText
 import com.m3notes.app.ui.components.VoiceNoteDialog
 import com.m3notes.app.ui.components.glass
+import com.m3notes.app.ui.components.glassBarColors
 import com.m3notes.app.ui.components.rememberGlassState
 import com.m3notes.app.ui.theme.noteContainer
 import com.m3notes.app.ui.theme.noteColorName
@@ -152,7 +153,8 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         mutableStateOf(state.user?.uid?.takeIf { currentId != "new" }?.let { modeStore.get(it, currentId, vault) })
     }
     val readingScale = when (state.readingSize) { "small" -> 0.875f; "large" -> 1.25f; else -> 1f }
-    val pageColor = noteEditorContainer(draft.color, state.dark)
+    // L'AMOLED change la clarté du fond, donc la couleur de la page d'édition.
+    val pageColor = noteEditorContainer(draft.color, state.dark, state.appearance.amoled)
     val ink = noteInk(draft.color, state.dark)
     // Restore theme-wide bar contrast when the editor leaves the composition.
     DisposableEffect(activity, state.dark) {
@@ -408,7 +410,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     }
 
     if (vault && state.vaultKey == null) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(AppIcons.LockKeyhole, null, Modifier.size(48.dp))
             Spacer(Modifier.height(12.dp)); Text("Coffre verrouillé")
             TextButton(onClick = onBack) { Text("Retour") }
@@ -417,7 +419,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     }
 
     if (!draftChecked) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Chargement du brouillon…")
         }
         return
@@ -439,7 +441,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         topBar = {
             TopAppBar(
                 modifier = Modifier.glass(haze, pageColor),
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = ink, navigationIconContentColor = ink, actionIconContentColor = ink),
+                colors = glassBarColors(ink),
                 title = {
                     Column {
                         Text(if (vault) "Note du coffre" else "Note", fontSize = 12.sp, color = ink.copy(alpha = .65f))
@@ -703,7 +705,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 notePalette.forEach { color ->
                     Box(Modifier.size(40.dp).clip(CircleShape).clickable { draft = draft.copy(color = color) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteContainer(color, state.dark)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteContainer(color, state.dark, state.appearance.amoled)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
                     }
                 }
             }

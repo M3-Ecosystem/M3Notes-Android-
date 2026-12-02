@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -79,6 +82,30 @@ fun Modifier.glass(
         fallbackTint = HazeTint(color.copy(alpha = 0.97f))
     )
 )
+
+/**
+ * Couleurs d'une barre haute posée sur [glass].
+ *
+ * Le verre décide seul de la teinte ; la barre doit donc être **entièrement**
+ * transparente, y compris une fois le contenu défilé. Sans
+ * `scrolledContainerColor`, Material 3 peint `surfaceContainer` par-dessus le
+ * flou dès qu'on fait défiler, et la barre change de couleur en cours de
+ * route. C'est ce qui faisait diverger « Notes » (`#1F1F1D`) de « Favoris »
+ * (`#131311`) en thème sombre, alors que c'est le même composant.
+ *
+ * @param content couleur du texte et des icônes, pour les écrans dont le fond
+ *   n'est pas celui du thème (éditeur, lecteur).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun glassBarColors(content: Color = Color.Unspecified): TopAppBarColors =
+    TopAppBarDefaults.topAppBarColors(
+        containerColor = Color.Transparent,
+        scrolledContainerColor = Color.Transparent,
+        titleContentColor = content,
+        navigationIconContentColor = content,
+        actionIconContentColor = content
+    )
 
 /** Marque le contenu à flouter. Utiliser [GlassScaffold] plutôt qu'un appel direct. */
 fun Modifier.glassSource(state: HazeState): Modifier = this.hazeSource(state)

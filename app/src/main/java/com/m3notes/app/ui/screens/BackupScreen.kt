@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassScaffold
+import com.m3notes.app.ui.components.glassBarColors
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
 
@@ -45,11 +46,11 @@ fun BackupScreen(vm: AppViewModel, activity: Activity, onBack: () -> Unit) {
     val haze = rememberGlassState()
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it, activity) } }
     GlassScaffold(
-        hazeState = haze, containerColor = MaterialTheme.colorScheme.background,
+        hazeState = haze, containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = glassBarColors(),
                 title = { Text("Export & sauvegarde", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.ArrowLeft, "Retour") } }
             )

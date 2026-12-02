@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassScaffold
+import com.m3notes.app.ui.components.glassBarColors
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
 
@@ -77,11 +78,11 @@ fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Un
     }
     LaunchedEffect(Unit) { vm.checkVault() }
     GlassScaffold(
-        hazeState = haze, containerColor = MaterialTheme.colorScheme.background,
+        hazeState = haze, containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = glassBarColors(),
                 title = { Text("Coffre", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.ArrowLeft, "Retour") } },
                 actions = { if (state.vaultKey != null) IconButton(onClick = vm::lockVault) { Icon(AppIcons.LockKeyhole, "Verrouiller") } }

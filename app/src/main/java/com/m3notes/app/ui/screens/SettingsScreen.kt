@@ -37,6 +37,7 @@ import com.m3.designsystem.theme.Space
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassScaffold
+import com.m3notes.app.ui.components.glassBarColors
 import com.m3notes.app.ui.components.glass
 import com.m3notes.app.ui.components.rememberGlassState
 import com.m3notes.app.ui.theme.AppearanceSettings
@@ -68,11 +69,11 @@ fun SettingsScreen(
 
     GlassScaffold(
         hazeState = haze,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 modifier = Modifier.glass(haze, MaterialTheme.colorScheme.surface),
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = glassBarColors(),
                 title = { Text("Réglages", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(AppIcons.ArrowLeft, "Retour") }

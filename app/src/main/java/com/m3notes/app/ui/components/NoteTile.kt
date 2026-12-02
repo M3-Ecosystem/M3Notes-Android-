@@ -51,6 +51,7 @@ import java.util.Locale
 fun NoteTile(
     note: Note,
     dark: Boolean,
+    amoled: Boolean,
     selected: Boolean,
     selectionMode: Boolean,
     onClick: () -> Unit,
@@ -64,7 +65,7 @@ fun NoteTile(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(noteContainer(note.color, dark), shape)
+            .background(noteContainer(note.color, dark, amoled), shape)
             .then(
                 if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
                 else Modifier
