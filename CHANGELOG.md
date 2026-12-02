@@ -1,3 +1,21 @@
+# Correctif — couleurs de fond
+
+Quatre incohérences de fond, visibles sur appareil en comparant clair, sombre et AMOLED.
+
+- Un seul fond de page : tous les écrans peignent `surface`. Le Design System laissait
+  `background` une marche plus claire que `surface`, ce qui rendait les barres et les cartes
+  plus sombres que la page en thème sombre (`M3NotesTheme.unifiedSurfaceScheme`).
+- AMOLED réellement noir : `surface` devient `Color.Black` et les surfaces secondaires suivent
+  une progression de clarté explicite. Le réglage ne touchait auparavant que `surface`, la page
+  restait `#1B1B19` — barre noire sur page grise.
+- Une seule recette de barre haute (`GlassLargeTopBar` / `glassBarColors`) : fond transparent
+  même au défilement, donc plus de teinte qui change en cours de route ni d'écart entre
+  « Notes » et « Favoris ».
+- Couleurs de notes calculées au lieu d'être codées en dur : les teintes d'origine sont
+  conservées, la clarté suit le fond du moment. Écart carte / fond de 1,17 à 1,35 sur les trois
+  modes (contre 1,01 à 2,55 avant, deux cartes invisibles en sombre). `NoteColorsContrastTest`
+  vérifie désormais carte / fond, en plus de texte / carte.
+
 # Refonte visuelle — Design System M3
 
 Intégration de M3 Design System en sous-module et bascule de l'interface sur l'identité ReadYou.

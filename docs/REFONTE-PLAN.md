@@ -347,6 +347,19 @@ compilation du module DS + compilation de l'app + tests unitaires).
    note, pas des préférences globales. Les doublons avec l'écran Réglages sont assumés.
 5. **`assets/licenses/`** : Lucide et Haze conservent leurs fichiers ; les attributions du DS sont
    dans `NOTICE.md` à la racine.
+6. **`M3LargeTopBar` remplacé par `GlassLargeTopBar` (maison, même rôle).** Le composant du DS
+   laisse Material 3 peindre la barre : `surface` au repos, `surfaceContainer` au défilement. Posée
+   sur le verre, la barre changeait donc de teinte en cours de route, et deux écrans qui utilisent
+   le même composant affichaient deux gris différents. La variante maison force un fond
+   transparent (`glassBarColors`) et garde le titre `displaySmall` et le repli au défilement.
+   Le DS étant un sous-module figé, la correction vit côté application.
+7. **Fond de page sur `surface`, `background` aligné dessus.** Le DS pose `background` une marche
+   plus clair que `surface` (`neutral 99/10` contre `98/6`) : les barres et les cartes paraissaient
+   plus sombres que la page en thème sombre. `M3NotesTheme.unifiedSurfaceScheme` aligne les deux,
+   et rend l'AMOLED réellement noir (le DS ne remplaçait que `surface`, la page restait `#1B1B19`).
+8. **Les 12 couleurs de notes sont calculées, pas figées.** La teinte reste celle de l'identité
+   produit, la clarté suit le fond du moment en CIE LCh. Des valeurs fixes donnaient un écart
+   carte / fond de 1,01 à 2,55 selon la couleur, avec deux cartes invisibles en sombre.
 
 ### À valider sur appareil (Galaxy A16)
 
