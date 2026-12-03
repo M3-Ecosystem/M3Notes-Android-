@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -42,9 +44,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -66,8 +71,10 @@ import com.m3notes.app.ui.components.rememberGlassState
 @Composable
 fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Unit, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var code by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
+    // `rememberSaveable` : tourner l'écran ou passer par l'arrière-plan ne doit
+    // pas effacer le code déjà saisi.
+    var code by rememberSaveable { mutableStateOf("") }
+    var confirm by rememberSaveable { mutableStateOf("") }
     val haze = rememberGlassState()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -100,7 +107,24 @@ fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Un
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
-                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // `hasVault == null` = état inconnu : on ne peut pas encore
+                    // savoir s'il faut ouvrir ou créer le coffre. Afficher un
+                    // indicateur évite de proposer « Créer le coffre » à tort.
+                    if (state.hasVault == null) {
+                        Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(Modifier.size(28.dp).semantics { contentDescription = "Vérification du coffre" })
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                if (state.vaultError != null) "Coffre indisponible" else "Vérification du coffre…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            state.vaultError?.let {
+                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                                TextButton(onClick = { vm.checkVault() }) { Text("Réessayer") }
+                            }
+                        }
+                    } else Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(AppIcons.LockKeyhole, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(16.dp))
                         Text(if (state.hasVault == true) "Ouvrir le coffre" else "Créer le coffre", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)

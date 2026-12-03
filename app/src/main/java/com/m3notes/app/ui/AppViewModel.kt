@@ -58,6 +58,16 @@ private val PALETTE_INDEX = intPreferencesKey("appearance_palette_index")
 private val AMOLED = booleanPreferencesKey("appearance_amoled")
 private val ACCENT = stringPreferencesKey("appearance_accent")
 
+/**
+ * Délai maximal accordé à Firebase pour restaurer la session avant de conclure
+ * à une déconnexion. Voir `AppViewModel.awaitSettledAuthState`.
+ *
+ * Le cache local répond en général en moins de 100 ms ; 1,5 s couvre un
+ * démarrage à froid sur un appareil chargé tout en restant imperceptible
+ * quand on est vraiment déconnecté.
+ */
+private const val AUTH_SETTLE_TIMEOUT_MS = 1_500L
+
 data class PendingExport(val filename: String, val mimeType: String, val bytes: ByteArray)
 data class PendingAttachmentDownload(val attachment: Attachment, val vault: Boolean, val userId: String)
 
@@ -112,6 +122,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private var notesJob: Job? = null
     private var lockJob: Job? = null
     private var downloadJob: Job? = null
+    /** Job qui tranche « déconnecté » après un délai, voir [awaitSettledAuthState]. */
+    private var authSettleJob: Job? = null
+    /** Vrai dès qu'un état d'authentification fiable (utilisateur ou absence confirmée) a été reçu. */
+    private var authSettled = false
 
     init {
         drive.clearOldSharedCache()
@@ -138,10 +152,29 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             auth.observe().collect { user ->
+                // Un `null` ne veut pas dire « déconnecté » : Firebase émet `null`
+                // tant qu'il n'a pas fini de restaurer la session depuis son cache.
+                // Tant que ce n'est pas tranché, on garde l'écran de chargement au
+                // lieu d'afficher le formulaire de connexion — c'était le flash
+                // constaté en entrant dans le coffre.
+                if (user == null && !awaitSettledAuthState()) return@collect
+                // Un utilisateur, ou une absence confirmée : plus besoin d'attendre.
+                markAuthSettled()
                 if (state.value.user?.uid != user?.uid) cancelAttachmentDownload()
                 notesJob?.cancel()
                 lockVault()
-                _state.update { it.copy(user = user, authLoading = false, notes = emptyList(), selectedIds = emptySet(), hasVault = null, vaultError = null) }
+                _state.update {
+                    it.copy(
+                        user = user,
+                        authLoading = false,
+                        hasVault = null,
+                        notes = emptyList(),
+                        selectedIds = emptySet(),
+                        vaultKey = null,
+                        vaultNotes = emptyList(),
+                        vaultError = null
+                    )
+                }
                 if (user != null) {
                     notesJob = viewModelScope.launch {
                         notesRepo.observe(user.uid)
@@ -158,6 +191,50 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /**
+     * Décide si un `null` d'authentification signifie vraiment « déconnecté ».
+     *
+     * `FirebaseAuth` émet `null` à l'abonnement **avant** d'avoir restauré la
+     * session persistée. Traiter ce `null` comme une déconnexion affichait
+     * l'écran de connexion (e-mail, mot de passe, Google) pendant que Firebase
+     * finissait son travail, puis l'écran réel reprenait la main : c'est le
+     * clignotement observé en entrant dans le coffre, et plus généralement
+     * après un retour d'arrière-plan quand Android a recréé l'activité.
+     *
+     * On attend donc un état stable avant de conclure :
+     * - un utilisateur a déjà été vu → le `null` est une vraie déconnexion ;
+     * - sinon, on laisse passer les `null` courts, et on ne conclut
+     *   « déconnecté » qu'après [AUTH_SETTLE_TIMEOUT_MS] sans session. Le cache
+     *   local de Firebase répond en général en moins de 100 ms ; un appareil
+     *   froid ou très chargé peut dépasser 1 s.
+     *
+     * @return `true` si le `null` doit être pris pour une déconnexion réelle.
+     */
+    private suspend fun awaitSettledAuthState(): Boolean {
+        if (authSettled) return true
+        // Une seule échéance, partagée : on ne veut pas repartir le compte à
+        // chaque événement, sinon une suite de `null` rapprochés repousserait
+        // indéfiniment l'affichage de l'écran de connexion.
+        val job = authSettleJob ?: viewModelScope.launch {
+            delay(AUTH_SETTLE_TIMEOUT_MS)
+            markAuthSettled()
+        }.also { authSettleJob = it }
+        // `join` ne lève pas : l'attente s'arrête aussi si le job est annulé,
+        // par exemple parce qu'une session vient d'arriver. On ne conclut donc
+        // « déconnecté » que si le délai est vraiment allé à son terme.
+        job.join()
+        return authSettled
+    }
+
+    /** Enregistre l'état d'authentification comme fiable, et arrête l'échéance. */
+    private fun markAuthSettled() {
+        authSettled = true
+        // On ne s'annule pas soi-même : annuler le job en cours ferait lever
+        // l'exception d'annulation à l'intérieur du job lui-même.
+        authSettleJob?.let { if (it.isActive) it.cancel() }
+        authSettleJob = null
     }
 
     private fun message(text: String) = _state.update { it.copy(message = text) }
@@ -354,10 +431,30 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun checkVault() = viewModelScope.launch {
-        runCatching { vaultRepo.meta(uid()) != null }
-            .onSuccess { exists -> _state.update { it.copy(hasVault = exists, vaultError = null) } }
-            .onFailure { _state.update { it.copy(vaultError = "Impossible de vérifier le coffre") } }
+    /**
+     * Demande l'état du coffre (existe / n'existe pas encore).
+     *
+     * `hasVault` est d'abord remis à `null`, qui signifie « inconnu » :
+     * l'écran affiche alors un indicateur au lieu du formulaire. Sans cette
+     * remise à zéro, l'écran réutilisait la valeur de la visite précédente et
+     * pouvait proposer « Créer le coffre » à quelqu'un dont le coffre existe
+     * déjà, pendant le temps de la requête Firestore.
+     */
+    fun checkVault() {
+        if (state.value.user == null) return
+        _state.update { it.copy(hasVault = null, vaultError = null) }
+        viewModelScope.launch {
+            runCatching { vaultRepo.meta(uid()) != null }
+                .onSuccess { exists -> _state.update { it.copy(hasVault = exists, vaultError = null) } }
+                .onFailure {
+                    _state.update {
+                        it.copy(
+                            hasVault = null,
+                            vaultError = "Impossible de vérifier le coffre : ${it.localizedMessage ?: "connexion requise"}"
+                        )
+                    }
+                }
+        }
     }
 
     fun setupVault(password: String, confirm: String) {
