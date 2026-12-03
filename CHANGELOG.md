@@ -1,3 +1,20 @@
+# Correctif — clignotement de l'écran de connexion
+
+En entrant dans le coffre, le formulaire e-mail / mot de passe / Google apparaissait une fraction
+de seconde avant l'écran du coffre.
+
+- **Cause** : `FirebaseAuth` émet un premier état à `null` au moment de l'abonnement, avant d'avoir
+  restauré la session persistée. Cet état était pris pour une déconnexion, donc l'écran de
+  connexion était composé, puis remplacé par l'écran réel dès l'arrivée de la session. Le cas se
+  reproduisait après tout retour d'arrière-plan ayant recréé l'activité.
+- Un `null` n'est désormais accepté comme déconnexion qu'après 1,5 s sans session, ou
+  immédiatement si un utilisateur a déjà été vu. Pendant l'attente, l'écran de chargement reste
+  affiché.
+- Le coffre affiche « Vérification du coffre… » tant que son état est inconnu, au lieu de proposer
+  « Créer le coffre » à tort ; en cas d'échec, un message et un bouton « Réessayer ».
+- La connexion et la déconnexion remettent à zéro la clé du coffre et `hasVault`.
+- Les deux champs du coffre sont conservés lors d'une rotation d'écran.
+
 # Correctif — couleurs de fond
 
 Quatre incohérences de fond, visibles sur appareil en comparant clair, sombre et AMOLED.
