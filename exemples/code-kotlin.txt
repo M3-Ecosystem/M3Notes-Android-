@@ -1,0 +1,50 @@
+package com.exemple.notes
+
+import java.time.LocalDate
+
+/**
+ * Petit exemple de code, sans utilité : il sert seulement à vérifier que la
+ * note s'affiche bien coloriée sans qu'on ait à choisir un langage.
+ */
+
+data class Tache(
+    val titre: String,
+    val faite: Boolean = false,
+    val creee: LocalDate = LocalDate.now()
+)
+
+class ListeDeTaches(private val taches: MutableList<Tache> = mutableListOf()) {
+
+    fun ajouter(titre: String): Tache {
+        val tache = Tache(titre = titre.trim())
+        taches += tache
+        return tache
+    }
+
+    fun terminer(titre: String): Boolean {
+        val index = taches.indexOfFirst { it.titre == titre }
+        if (index < 0) return false
+        taches[index] = taches[index].copy(faite = true)
+        return true
+    }
+
+    fun restantes(): List<Tache> = taches.filter { !it.faite }
+
+    fun resume(): String {
+        val total = taches.size
+        val finies = taches.count { it.faite }
+        return when {
+            total == 0 -> "Aucune tâche"
+            finies == total -> "Tout est terminé"
+            else -> "$finies sur $total terminées"
+        }
+    }
+}
+
+fun main() {
+    val liste = ListeDeTaches()
+    liste.ajouter("Acheter du pain")
+    liste.ajouter("Ranger le bureau")
+    liste.terminer("Acheter du pain")
+    println(liste.resume())
+}

@@ -1,0 +1,24 @@
+-- Exemple de requête, sans base réelle derrière.
+SELECT
+    n.id,
+    n.titre,
+    n.date_creation,
+    COUNT(l.id) AS nombre_labels
+FROM notes AS n
+LEFT JOIN labels AS l
+    ON l.note_id = n.id
+WHERE n.utilisateur_id = 'exemple'
+  AND n.est_archivee = 0
+GROUP BY n.id, n.titre, n.date_creation
+ORDER BY n.date_creation DESC
+LIMIT 50;
+
+UPDATE notes
+SET est_archivee = 1
+WHERE date_creation < '2020-01-01';
+
+CREATE TABLE sauvegardes (
+    id INTEGER PRIMARY KEY,
+    creee_le TEXT NOT NULL,
+    taille_octets INTEGER
+);

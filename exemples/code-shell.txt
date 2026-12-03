@@ -1,0 +1,25 @@
+#!/bin/bash
+# Petit script d'exemple, à ne pas exécuter.
+
+set -e
+
+PROJET="$HOME/projets/m3notes"
+
+cd "$PROJET"
+echo "Mise à jour des dépendances"
+npm install
+
+if [ -d "build" ]; then
+    rm -rf build
+fi
+
+mkdir -p build/rapports
+cp -r app/src build/sources
+
+for fichier in build/sources/*.kt; do
+    echo "Compilation de $fichier"
+done
+
+curl -s https://exemple.invalid/api/etat -o build/etat.json
+
+echo "Terminé"

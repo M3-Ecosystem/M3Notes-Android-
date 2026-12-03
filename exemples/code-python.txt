@@ -1,0 +1,31 @@
+import os
+import json
+
+
+class Config:
+    """Lit un fichier de configuration et retombe sur des valeurs par défaut."""
+
+    def __init__(self, chemin):
+        self.chemin = chemin
+        self.donnees = {}
+
+    def charger(self):
+        if not os.path.exists(self.chemin):
+            return self.donnees
+        with open(self.chemin, encoding="utf-8") as fichier:
+            self.donnees = json.load(fichier)
+        return self.donnees
+
+    def lire(self, cle, defaut=None):
+        return self.donnees.get(cle, defaut)
+
+
+def compter_lignes(chemin):
+    with open(chemin, encoding="utf-8") as fichier:
+        return sum(1 for ligne in fichier if ligne.strip())
+
+
+if __name__ == "__main__":
+    config = Config("notes.json")
+    config.charger()
+    print(config.lire("auteur", "inconnu"))

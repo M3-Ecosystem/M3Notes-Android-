@@ -1,0 +1,26 @@
+{
+  "application": "M3Notes",
+  "version": "0.5.3",
+  "reglages": {
+    "theme": "sombre",
+    "amoled": true,
+    "langue": "fr"
+  },
+  "notes": [
+    {
+      "titre": "Objectifs d'ici 2029",
+      "epinglee": true,
+      "labels": ["personnel", "projet"]
+    },
+    {
+      "titre": "Acheter du pain",
+      "epinglee": false,
+      "labels": []
+    }
+  ],
+  "statistiques": {
+    "total": 2,
+    "favorites": 0,
+    "archives": null
+  }
+}
