@@ -1,3 +1,19 @@
+# Lecture — détection automatique du langage
+
+Le menu de l'éditeur proposait treize entrées de lecture (Markdown + douze langages), à choisir
+à la main **pour chaque note**, alors que la note contient déjà l'information.
+
+- `LanguageDetector` reconnaît le langage d'après le contenu : XML, HTML, JSON, SQL, JavaScript,
+  TypeScript, Kotlin, Java, Python, Shell, CSS. Signatures nettes uniquement, aucun indice tiré du
+  titre, seuil de densité de lignes de code, et refus explicite quand deux langages sont à égalité.
+- Le menu passe de **treize entrées à trois** : « Lecture automatique », « Forcer Markdown »,
+  « Forcer le code ». Le libellé annonce ce qui a été reconnu, et le rendu indique
+  « Code · Kotlin · automatique ».
+- Les choix déjà enregistrés sont relus tels quels et continuent de l'emporter sur la détection :
+  aucune note ne change d'apparence sans que l'utilisateur l'ait demandé.
+- Un fichier de code importé via le lecteur conserve l'extension comme choix explicite.
+- `LanguageDetectorTest` : 13 cas, dont du texte français qui ne doit **pas** être colorié.
+
 # Correctif — clignotement de l'écran de connexion
 
 En entrant dans le coffre, le formulaire e-mail / mot de passe / Google apparaissait une fraction
