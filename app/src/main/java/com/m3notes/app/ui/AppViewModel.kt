@@ -441,7 +441,14 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
      * déjà, pendant le temps de la requête Firestore.
      */
     fun checkVault() {
+        // Garde unifiée : `uid()` lève si la session n'est pas prête. Ici on
+        // préfère ne rien faire, l'écran réessaiera au retour de session.
         if (state.value.user == null) return
+        // Si le coffre est déjà déverrouillé, on ne sait pas encore s'il existe
+        // côté serveur : remettre `hasVault` à null ferait disparaître la liste
+        // des notes. C'est aussi ce qui se passait à chaque entrée dans le
+        // coffre, parce que la connexion remet `hasVault` à zéro.
+        if (state.value.vaultKey != null) return
         _state.update { it.copy(hasVault = null, vaultError = null) }
         viewModelScope.launch {
             runCatching { vaultRepo.meta(uid()) != null }

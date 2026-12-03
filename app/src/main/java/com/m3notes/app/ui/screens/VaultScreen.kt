@@ -112,15 +112,33 @@ fun VaultScreen(vm: AppViewModel, activity: Activity, onOpenNote: (String) -> Un
                     // indicateur évite de proposer « Créer le coffre » à tort.
                     if (state.hasVault == null) {
                         Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(Modifier.size(28.dp).semantics { contentDescription = "Vérification du coffre" })
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                if (state.vaultError != null) "Coffre indisponible" else "Vérification du coffre…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            state.vaultError?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                            if (state.vaultError == null) {
+                                CircularProgressIndicator(Modifier.size(28.dp))
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    "Vérification du coffre…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Icon(
+                                    AppIcons.LockKeyhole,
+                                    null,
+                                    Modifier.size(36.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    "Coffre indisponible",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    state.vaultError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
                                 TextButton(onClick = { vm.checkVault() }) { Text("Réessayer") }
                             }
                         }
