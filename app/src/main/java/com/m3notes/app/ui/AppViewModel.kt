@@ -453,11 +453,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { vaultRepo.meta(uid()) != null }
                 .onSuccess { exists -> _state.update { it.copy(hasVault = exists, vaultError = null) } }
-                .onFailure {
+                // `error` nommé explicitement : un `it` interne masquerait
+                // l'exception derrière l'état.
+                .onFailure { error ->
                     _state.update {
                         it.copy(
                             hasVault = null,
-                            vaultError = "Impossible de vérifier le coffre : ${it.localizedMessage ?: "connexion requise"}"
+                            vaultError = "Impossible de vérifier le coffre : ${error.localizedMessage ?: "connexion requise"}"
                         )
                     }
                 }
