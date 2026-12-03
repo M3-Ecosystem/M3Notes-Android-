@@ -183,8 +183,8 @@ object LanguageDetector {
             ),
             weak = listOf(
                 r("^\\s*[\\w-]+\\s*:\\s*[^;{}]+;\\s*$", setOf(RegexOption.MULTILINE)),
-                r"\\b(?:margin|padding|display|background|font-size|color|border-radius)\\s*:",
-                r"@(?:import|keyframes|charset)\\b"
+                r("\\b(?:margin|padding|display|background|font-size|color|border-radius)\\s*:"),
+                r("@(?:import|keyframes|charset)\\b")
             )
         )
     )

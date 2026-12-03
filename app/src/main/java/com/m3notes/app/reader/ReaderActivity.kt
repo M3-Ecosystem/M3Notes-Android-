@@ -206,8 +206,16 @@ class ReaderActivity : ComponentActivity() {
                                         reader.showError("Synchronisation : $it")
                                     }
                                     if (snapshot.kind == TextKind.CODE && snapshot.text != null) {
-                                        CodeModeStore(applicationContext).put(user.uid, createdId, false,
-                                            TextFiles.language(snapshot.name, snapshot.mime))
+                                        // L'extension du fichier reste l'indice le plus fiable :
+                                        // on enregistre un choix explicite, qui l'emporte sur la
+                                        // détection automatique du contenu.
+                                        val id = TextFiles.language(snapshot.name, snapshot.mime)
+                                        CodeModeStore(applicationContext).put(
+                                            user.uid,
+                                            createdId,
+                                            false,
+                                            NoteViewMode.Code(id, NoteViewModeLabels.label(id))
+                                        )
                                     }
                                     reader.created()
                                 } catch (e: Exception) {
