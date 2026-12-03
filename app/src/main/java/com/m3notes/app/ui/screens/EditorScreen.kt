@@ -56,7 +56,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +85,9 @@ import com.m3notes.app.core.ChecklistItem
 import com.m3notes.app.core.NoteDraft
 import com.m3notes.app.reminders.Reminders
 import com.m3notes.app.reader.CodeModeStore
+import com.m3notes.app.reader.LanguageDetector
+import com.m3notes.app.reader.NoteViewMode
+import com.m3notes.app.reader.NoteViewModeLabels
 import com.m3notes.app.reader.colorCode
 import com.m3notes.app.data.OnDeviceOcr
 import com.m3notes.app.data.FolderItem
@@ -149,10 +151,18 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     val keyboard = LocalSoftwareKeyboardController.current
     val haze = rememberGlassState()
     val modeStore = remember(activity) { CodeModeStore(activity.applicationContext) }
-    var codeMode by remember(currentId, state.user?.uid, vault) {
-        mutableStateOf(state.user?.uid?.takeIf { currentId != "new" }?.let { modeStore.get(it, currentId, vault) })
+    // Vue de lecture : automatique par défaut, surchargeable par note.
+    var viewMode by remember(currentId, state.user?.uid, vault) {
+        mutableStateOf(
+            state.user?.uid?.takeIf { currentId != "new" }?.let { modeStore.get(it, currentId, vault) }
+                ?: NoteViewMode.Auto
+        )
     }
     val readingScale = when (state.readingSize) { "small" -> 0.875f; "large" -> 1.25f; else -> 1f }
+    // Une seule analyse par contenu : le menu et la vue lisent le même résultat.
+    // `remember(content)` évite de relancer les expressions régulières à chaque
+    // frappe, tout en se recalculant quand le texte change.
+    val detected = remember(draft.content) { LanguageDetector.detect(draft.content) }
     // L'AMOLED change la clarté du fond, donc la couleur de la page d'édition.
     val pageColor = noteEditorContainer(draft.color, state.dark, state.appearance.amoled)
     // Capturé hors du défilement : l'intérieur d'un LazyColumn ne doit pas
@@ -472,14 +482,46 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                         M3DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (!editing) {
                                 if (currentId != "new") {
-                                    DropdownMenuItem(text = { Text("Lecture Markdown" + if (codeMode == null) " ✓" else "") }, onClick = {
-                                        state.user?.uid?.let { modeStore.put(it, currentId, vault, null) }; codeMode = null; menu = false
-                                    })
-                                    listOf("code" to "Code générique", "kt" to "Code Kotlin", "html" to "Code HTML", "py" to "Code Python", "js" to "Code JavaScript", "ts" to "Code TypeScript", "java" to "Code Java", "json" to "Code JSON", "css" to "Code CSS", "xml" to "Code XML", "sql" to "Code SQL", "sh" to "Code Shell").forEach { (value, label) ->
-                                        DropdownMenuItem(text = { Text(label + if (codeMode == value) " ✓" else "") }, onClick = {
-                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, value) }; codeMode = value; menu = false
-                                        })
+                                    // Une seule entrée là où il en fallait treize : le
+                                    // langage est reconnu d'après le contenu. Le libellé
+                                    // annonce ce qui a été reconnu, pour que le rendu ne
+                                    // soit pas une surprise.
+                                    val autoLabel = when {
+                                        detected != null -> "Lecture automatique · ${detected.label}"
+                                        else -> "Lecture automatique · Markdown"
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text(autoLabel + if (viewMode == NoteViewMode.Auto) " ✓" else "") },
+                                        onClick = {
+                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, NoteViewMode.Auto) }
+                                            viewMode = NoteViewMode.Auto; menu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Forcer Markdown" + if (viewMode == NoteViewMode.Markdown) " ✓" else "") },
+                                        onClick = {
+                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, NoteViewMode.Markdown) }
+                                            viewMode = NoteViewMode.Markdown; menu = false
+                                        }
+                                    )
+                                    // « Forcer le code » n'a de sens que si un langage a
+                                    // été reconnu ; sinon on propose le générique.
+                                    val forcedIsCode = (viewMode as? NoteViewMode.Code)?.id ?: detected?.id
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Forcer le code" +
+                                                    if (forcedIsCode != null) " · ${NoteViewModeLabels.label(forcedIsCode)}" else " · générique" +
+                                                    if (viewMode is NoteViewMode.Code) " ✓" else ""
+                                            )
+                                        },
+                                        onClick = {
+                                            val id = forcedIsCode ?: "code"
+                                            val mode = NoteViewMode.Code(id, NoteViewModeLabels.label(id))
+                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, mode) }
+                                            viewMode = mode; menu = false
+                                        }
+                                    )
                                 }
                                 DropdownMenuItem(text = { Text("Texte : petit" + if (state.readingSize == "small") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("small") })
                                 DropdownMenuItem(text = { Text("Texte : normal" + if (state.readingSize == "normal") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("normal") })
@@ -620,9 +662,18 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     decorationBox = { inner -> Box { if (draft.content.isEmpty()) Text("Note", color = ink.copy(alpha = .38f)); inner() } }
                 )
             } else {
-                if (codeMode != null) {
-                    val code = remember(draft.content, state.dark, codeMode) { colorCode(draft.content, state.dark, codeMode ?: "code") }
-                    Text("Code · ${codeMode.orEmpty().uppercase()}", color = ink.copy(alpha = .65f), fontSize = 12.sp)
+                // Langage effectif : la surcharge de l'utilisateur l'emporte,
+                // sinon la détection (qui peut ne rien trouver).
+                val codeLanguage = when (val mode = viewMode) {
+                    is NoteViewMode.Code -> mode.id
+                    NoteViewMode.Markdown -> null
+                    NoteViewMode.Auto -> detected?.id
+                }
+                if (codeLanguage != null) {
+                    val code = remember(draft.content, state.dark, codeLanguage) { colorCode(draft.content, state.dark, codeLanguage) }
+                    val label = NoteViewModeLabels.label(codeLanguage)
+                    val auto = if (viewMode == NoteViewMode.Auto) " · automatique" else ""
+                    Text("Code · $label$auto", color = ink.copy(alpha = .65f), fontSize = 12.sp)
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                         Text(code, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = ink,
                             fontSize = MaterialTheme.typography.bodyLarge.fontSize * readingScale, softWrap = false)
