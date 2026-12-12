@@ -1,5 +1,8 @@
 <resources>
-    <color name="ic_launcher_background">#1A73E8</color>
+    <!-- Fond de l'icône adaptative : le crème du logo officiel. Android dessine
+         lui-même la forme (arrondie, ronde, écusson selon le lanceur), donc
+         cette couleur est un fond uni, pas une tuile arrondie. -->
+    <color name="ic_launcher_background">#EEEBDA</color>
     <!-- Couleurs du widget raccourci. Elles reprennent le vert historique de
          M3Notes (palette personnalisée du Design System), la palette ReadYou
          étant générée à l'exécution et donc indisponible dans un layout XML. -->
