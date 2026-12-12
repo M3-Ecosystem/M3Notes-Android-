@@ -1,3 +1,20 @@
+# Identité — nouvelle icône
+
+Le logo officiel remplace l'ancien « M3 » blanc sur fond bleu.
+
+- Le dessin passe en **vectoriel** (`VectorDrawable`) : plus de PNG à cinq densités
+  pour l'icône adaptative, un seul fichier qui suit toutes les tailles. Les PNG
+  hérités restent produits, au cas où.
+- Couleurs reprises du logo officiel : crème `#EEEBDA`, marine `#223150`, vert
+  `#7DE37F`, sauge `#AFC2AE` pour le coin replié. Le fond de démarrage passe du
+  bleu `#1A73E8` au crème, sinon un halo bleu apparaissait sous la nouvelle icône.
+- **Couche monochrome** (Android 13+) : traits et stylo sont évidés dans la page,
+  sinon le système aplatirait tout en un bloc plein.
+- Échelle 1 : les proportions sont celles du logo officiel. Le glyphe tient dans
+  le disque du masque rond (rayon 123,5, il atteint 97).
+- `outils-icone/` garde le générateur : le SVG, les VectorDrawable et les PNG
+  sortent du même code, ils ne peuvent pas diverger.
+
 # Lecture — détection automatique du langage
 
 Le menu de l'éditeur proposait treize entrées de lecture (Markdown + douze langages), à choisir
