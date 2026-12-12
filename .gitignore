@@ -20,3 +20,6 @@ captures/
 # Sous-module M3 Design System : on ne versionne ni son contenu ni ses builds.
 third_party/M3DesignSystem/build/
 third_party/M3DesignSystem/**/build/
+
+# Caches Python des outils
+__pycache__/
