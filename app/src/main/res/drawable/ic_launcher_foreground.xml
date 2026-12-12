@@ -3,10 +3,10 @@
     android:height="108dp"
     android:viewportWidth="247"
     android:viewportHeight="247">
-    <group android:scaleX="1.00000"
-        android:scaleY="1.00000"
-        android:translateX="0.00"
-        android:translateY="0.00">
+    <group android:scaleX="0.77096"
+        android:scaleY="0.77096"
+        android:translateX="23.66"
+        android:translateY="25.97">
         <path android:pathData="M81 56 H145 L177 90 V179 A18 18 0 0 1 159 197 H81 A18 18 0 0 1 63 179 V74 A18 18 0 0 1 81 56 Z" android:fillColor="#223150"/>
         <path android:pathData="M145 56 L177 90 L147 88.2 Q143.2 88 143.4 84.2 Z" android:fillColor="#AFC2AE"/>
         <path android:pathData="M88.75 101.75 H151.25 A4.75 4.75 0 0 1 151.25 111.25 H88.75 A4.75 4.75 0 0 1 88.75 101.75 Z" android:fillColor="#EEEBDA"/>

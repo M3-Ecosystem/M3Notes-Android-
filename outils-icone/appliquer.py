@@ -24,20 +24,28 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import gen_icone as g  # noqa: E402
 
 # --- Échelle ------------------------------------------------------------------
-# Le glyphe garde les proportions du logo officiel : échelle 1, aucun décalage.
 #
-# Première tentative : le réduire pour le faire tenir dans la « zone sûre » de
-# 66 dp. C'était une erreur — 66 dp est le diamètre où le contenu reste visible
-# sur *tous* les masques, y compris pathologiques ; aucun lanceur ne masque
-# autant. Le masque le plus contraignant en pratique est le disque inscrit dans
-# la tuile, de rayon 123,5 dans ce repère, et le glyphe n'atteint que 97.
+# Dans une icône adaptative, le lanceur ne montre que les 72 dp centraux d'un
+# canevas de 108 dp. Le SVG du logo officiel, lui, était cadré serré sur le
+# dessin : posé tel quel, le glyphe occupait 86 % de la tuile visible (mesuré
+# 88 % sur une capture du lanceur) — trop gros à côté des autres applications M3.
 #
-# Le résultat collait aussi mal aux autres applications M3, dont le glyphe
-# occupe 61 à 71 % de la tuile. À l'échelle 1, la page fait 57 % de la hauteur,
-# ce qui est la valeur du logo officiel.
-SCALE = 1.0
-TX = 0.0
-TY = 0.0
+# Référence mesurée sur capture : M3Board 71 %, M3Finances 69 %,
+# M3Calculatrice 61 %. On vise le haut de cette fourchette sans dépasser la
+# zone sûre : la page garde ses proportions, le glyphe est simplement réduit.
+GLYPH_W, GLYPH_H = 133.0, 141.0
+GLYPH_CX, GLYPH_CY = 129.5, 126.5
+
+VISIBLE = 72 / 108 * g.VIEWPORT          # taille de la tuile vue par le lanceur
+SAFE_R = 66 / 108 * g.VIEWPORT / 2       # rayon où le contenu reste visible partout
+HALF_DIAG = math.hypot(GLYPH_W, GLYPH_H) / 2
+
+# Plafond imposé par la zone sûre, avec une marge d'un pour cent.
+SCALE = SAFE_R / HALF_DIAG * 0.99
+FILL = GLYPH_H * SCALE / VISIBLE
+
+TX = g.VIEWPORT / 2 - GLYPH_CX * SCALE
+TY = g.VIEWPORT / 2 - GLYPH_CY * SCALE
 
 RES = pathlib.Path("app/src/main/res")
 
@@ -147,7 +155,7 @@ def full_icon_svg(size: int, radius: float) -> str:
 
 
 def main():
-    print(f"échelle glyphe : {SCALE:.4f} (proportions du logo officiel)")
+    print(f"échelle glyphe : {SCALE:.4f} → glyphe à {FILL:.1%} de la tuile visible")
     print(f"translation    : ({TX:.2f}, {TY:.2f})")
 
     (RES / "drawable").mkdir(parents=True, exist_ok=True)
