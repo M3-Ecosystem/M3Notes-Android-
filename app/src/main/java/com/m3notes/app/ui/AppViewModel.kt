@@ -7,8 +7,10 @@ import android.net.Uri
 import android.content.res.Configuration
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseUser
@@ -25,6 +27,7 @@ import com.m3notes.app.data.DraftStore
 import com.m3notes.app.data.FolderItem
 import com.m3notes.app.data.NotesRepository
 import com.m3notes.app.data.VaultRepository
+import com.m3notes.app.ui.theme.AppearanceSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -49,6 +52,21 @@ internal val Application.dataStore by preferencesDataStore("m3notes-settings")
 private val THEME = stringPreferencesKey("theme_mode")
 private val READING_SIZE = stringPreferencesKey("reading_size")
 private val NUMBERED_CARDS = booleanPreferencesKey("numbered_cards")
+// Apparence — ajouté par la refonte Design System. Les valeurs existantes
+// (theme_mode, reading_size, numbered_cards) ne changent pas.
+private val PALETTE_INDEX = intPreferencesKey("appearance_palette_index")
+private val AMOLED = booleanPreferencesKey("appearance_amoled")
+private val ACCENT = stringPreferencesKey("appearance_accent")
+
+/**
+ * Délai maximal accordé à Firebase pour restaurer la session avant de conclure
+ * à une déconnexion. Voir `AppViewModel.awaitSettledAuthState`.
+ *
+ * Le cache local répond en général en moins de 100 ms ; 1,5 s couvre un
+ * démarrage à froid sur un appareil chargé tout en restant imperceptible
+ * quand on est vraiment déconnecté.
+ */
+private const val AUTH_SETTLE_TIMEOUT_MS = 1_500L
 
 data class PendingExport(val filename: String, val mimeType: String, val bytes: ByteArray)
 data class PendingAttachmentDownload(val attachment: Attachment, val vault: Boolean, val userId: String)
@@ -60,6 +78,8 @@ data class UiState(
     val notesError: String? = null,
     val dark: Boolean = false,
     val themeMode: String = "system",
+    /** Palette, AMOLED et accent du thème ReadYou (voir ui/theme/M3NotesTheme.kt). */
+    val appearance: AppearanceSettings = AppearanceSettings(),
     val readingSize: String = "normal",
     val numberedCards: Boolean = true,
     val draftError: String? = null,
@@ -102,6 +122,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private var notesJob: Job? = null
     private var lockJob: Job? = null
     private var downloadJob: Job? = null
+    /** Job qui tranche « déconnecté » après un délai, voir [awaitSettledAuthState]. */
+    private var authSettleJob: Job? = null
+    /** Vrai dès qu'un état d'authentification fiable (utilisateur ou absence confirmée) a été reçu. */
+    private var authSettled = false
 
     init {
         drive.clearOldSharedCache()
@@ -109,15 +133,48 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             app.dataStore.data.collect { prefs ->
                 val mode = prefs[THEME]?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
-                _state.update { it.copy(themeMode = mode, dark = if (mode == "system") systemDark else mode == "dark", readingSize = prefs[READING_SIZE]?.takeIf { size -> size in setOf("small", "normal", "large") } ?: "normal", numberedCards = prefs[NUMBERED_CARDS] ?: true) }
+                _state.update {
+                    it.copy(
+                        themeMode = mode,
+                        dark = if (mode == "system") systemDark else mode == "dark",
+                        readingSize = prefs[READING_SIZE]?.takeIf { size -> size in setOf("small", "normal", "large") } ?: "normal",
+                        numberedCards = prefs[NUMBERED_CARDS] ?: true,
+                        appearance = AppearanceSettings(
+                            paletteIndex = AppearanceSettings.normalizePalette(
+                                prefs[PALETTE_INDEX] ?: AppearanceSettings.DEFAULT_PALETTE_INDEX
+                            ),
+                            amoled = prefs[AMOLED] ?: false,
+                            accent = prefs[ACCENT]?.let { hex -> runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull() }
+                        )
+                    )
+                }
             }
         }
         viewModelScope.launch {
             auth.observe().collect { user ->
+                // Un `null` ne veut pas dire « déconnecté » : Firebase émet `null`
+                // tant qu'il n'a pas fini de restaurer la session depuis son cache.
+                // Tant que ce n'est pas tranché, on garde l'écran de chargement au
+                // lieu d'afficher le formulaire de connexion — c'était le flash
+                // constaté en entrant dans le coffre.
+                if (user == null && !awaitSettledAuthState()) return@collect
+                // Un utilisateur, ou une absence confirmée : plus besoin d'attendre.
+                markAuthSettled()
                 if (state.value.user?.uid != user?.uid) cancelAttachmentDownload()
                 notesJob?.cancel()
                 lockVault()
-                _state.update { it.copy(user = user, authLoading = false, notes = emptyList(), selectedIds = emptySet(), hasVault = null, vaultError = null) }
+                _state.update {
+                    it.copy(
+                        user = user,
+                        authLoading = false,
+                        hasVault = null,
+                        notes = emptyList(),
+                        selectedIds = emptySet(),
+                        vaultKey = null,
+                        vaultNotes = emptyList(),
+                        vaultError = null
+                    )
+                }
                 if (user != null) {
                     notesJob = viewModelScope.launch {
                         notesRepo.observe(user.uid)
@@ -134,6 +191,50 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /**
+     * Décide si un `null` d'authentification signifie vraiment « déconnecté ».
+     *
+     * `FirebaseAuth` émet `null` à l'abonnement **avant** d'avoir restauré la
+     * session persistée. Traiter ce `null` comme une déconnexion affichait
+     * l'écran de connexion (e-mail, mot de passe, Google) pendant que Firebase
+     * finissait son travail, puis l'écran réel reprenait la main : c'est le
+     * clignotement observé en entrant dans le coffre, et plus généralement
+     * après un retour d'arrière-plan quand Android a recréé l'activité.
+     *
+     * On attend donc un état stable avant de conclure :
+     * - un utilisateur a déjà été vu → le `null` est une vraie déconnexion ;
+     * - sinon, on laisse passer les `null` courts, et on ne conclut
+     *   « déconnecté » qu'après [AUTH_SETTLE_TIMEOUT_MS] sans session. Le cache
+     *   local de Firebase répond en général en moins de 100 ms ; un appareil
+     *   froid ou très chargé peut dépasser 1 s.
+     *
+     * @return `true` si le `null` doit être pris pour une déconnexion réelle.
+     */
+    private suspend fun awaitSettledAuthState(): Boolean {
+        if (authSettled) return true
+        // Une seule échéance, partagée : on ne veut pas repartir le compte à
+        // chaque événement, sinon une suite de `null` rapprochés repousserait
+        // indéfiniment l'affichage de l'écran de connexion.
+        val job = authSettleJob ?: viewModelScope.launch {
+            delay(AUTH_SETTLE_TIMEOUT_MS)
+            markAuthSettled()
+        }.also { authSettleJob = it }
+        // `join` ne lève pas : l'attente s'arrête aussi si le job est annulé,
+        // par exemple parce qu'une session vient d'arriver. On ne conclut donc
+        // « déconnecté » que si le délai est vraiment allé à son terme.
+        job.join()
+        return authSettled
+    }
+
+    /** Enregistre l'état d'authentification comme fiable, et arrête l'échéance. */
+    private fun markAuthSettled() {
+        authSettled = true
+        // On ne s'annule pas soi-même : annuler le job en cours ferait lever
+        // l'exception d'annulation à l'intérieur du job lui-même.
+        authSettleJob?.let { if (it.isActive) it.cancel() }
+        authSettleJob = null
     }
 
     private fun message(text: String) = _state.update { it.copy(message = text) }
@@ -157,6 +258,24 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setNumberedCards(enabled: Boolean) = viewModelScope.launch {
         app.dataStore.edit { it[NUMBERED_CARDS] = enabled }
+    }
+
+    // --- Apparence (refonte Design System) -----------------------------------
+    // Trois setters additifs : aucune méthode existante n'est modifiée.
+
+    fun setPaletteIndex(index: Int) = viewModelScope.launch {
+        app.dataStore.edit { it[PALETTE_INDEX] = AppearanceSettings.normalizePalette(index) }
+    }
+
+    fun setAmoled(enabled: Boolean) = viewModelScope.launch {
+        app.dataStore.edit { it[AMOLED] = enabled }
+    }
+
+    /** @param hex couleur au format `#RRGGBB`, ou null pour revenir à la palette seule. */
+    fun setAccent(hex: String?) = viewModelScope.launch {
+        app.dataStore.edit {
+            if (hex == null) it.remove(ACCENT) else it[ACCENT] = hex
+        }
     }
 
     private fun draftChannel(user: String, noteId: String, vault: Boolean): Channel<DraftCommand> {
@@ -312,10 +431,39 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun checkVault() = viewModelScope.launch {
-        runCatching { vaultRepo.meta(uid()) != null }
-            .onSuccess { exists -> _state.update { it.copy(hasVault = exists, vaultError = null) } }
-            .onFailure { _state.update { it.copy(vaultError = "Impossible de vérifier le coffre") } }
+    /**
+     * Demande l'état du coffre (existe / n'existe pas encore).
+     *
+     * `hasVault` est d'abord remis à `null`, qui signifie « inconnu » :
+     * l'écran affiche alors un indicateur au lieu du formulaire. Sans cette
+     * remise à zéro, l'écran réutilisait la valeur de la visite précédente et
+     * pouvait proposer « Créer le coffre » à quelqu'un dont le coffre existe
+     * déjà, pendant le temps de la requête Firestore.
+     */
+    fun checkVault() {
+        // Garde unifiée : `uid()` lève si la session n'est pas prête. Ici on
+        // préfère ne rien faire, l'écran réessaiera au retour de session.
+        if (state.value.user == null) return
+        // Si le coffre est déjà déverrouillé, on ne sait pas encore s'il existe
+        // côté serveur : remettre `hasVault` à null ferait disparaître la liste
+        // des notes. C'est aussi ce qui se passait à chaque entrée dans le
+        // coffre, parce que la connexion remet `hasVault` à zéro.
+        if (state.value.vaultKey != null) return
+        _state.update { it.copy(hasVault = null, vaultError = null) }
+        viewModelScope.launch {
+            runCatching { vaultRepo.meta(uid()) != null }
+                .onSuccess { exists -> _state.update { it.copy(hasVault = exists, vaultError = null) } }
+                // `error` nommé explicitement : un `it` interne masquerait
+                // l'exception derrière l'état.
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(
+                            hasVault = null,
+                            vaultError = "Impossible de vérifier le coffre : ${error.localizedMessage ?: "connexion requise"}"
+                        )
+                    }
+                }
+        }
     }
 
     fun setupVault(password: String, confirm: String) {

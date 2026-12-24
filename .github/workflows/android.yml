@@ -1,0 +1,298 @@
+name: Android build
+
+# La CI compile, teste, puis publie chaque APK dans une release numérotée
+# (M3Notes-v<version>-b<build>.apk), signé avec la clé du poste d'origine.
+on:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# La mémoire est réglée dans gradle.properties du dépôt, et par les arguments
+# passés à chaque commande. Ne PAS mettre de -Dorg.gradle.jvmargs dans GRADLE_OPTS :
+# les guillemets internes cassent le probe de gradle/actions/setup-gradle.
+env:
+  GRADLE_OPTS: -Dfile.encoding=UTF-8
+
+jobs:
+  # 1. Vérification rapide : le projet se configure et résout ses dépendances,
+  #    sous-module compris. Échoue vite si le pointeur de sous-module est cassé.
+  configure:
+    name: Configure project
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (avec sous-modules)
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: false
+
+      - name: Projects resolved
+        run: gradle projects --quiet --stacktrace
+
+  # 2. Compilation + tests unitaires. Les 13 classes de tests existantes sont le
+  #    garde-fou anti-régression logique de la refonte visuelle.
+  build:
+    name: Compile and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: configure
+    steps:
+      - name: Checkout (avec sous-modules)
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: false
+
+      - name: Compile design system module
+        run: gradle :m3-design-system:compileDebugKotlin --stacktrace
+
+      - name: Compile app
+        # Les erreurs Kotlin sont recopiées en annotations (`::error::`) :
+        # les journaux complets ne sont pas toujours accessibles aux outils
+        # qui suivent la CI, les annotations le sont.
+        run: |
+          set +e
+          gradle :app:compileDebugKotlin --stacktrace 2>&1 | tee compile.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(e|w): " compile.log | head -60 | while IFS= read -r line; do
+              echo "::error title=Erreur Kotlin::$line"
+            done
+            # Les erreurs de ressources (AAPT2) n'ont pas le préfixe « e: » :
+            # un VectorDrawable invalide échoue ici, sans message Kotlin.
+            grep -nE "error:|ERROR:|AAPT|failed" compile.log | grep -v "Process completed" | head -40 | while IFS= read -r line; do
+              echo "::error title=Erreur de build::$line"
+            done
+            exit "$status"
+          fi
+
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # 3. APK installable, produit uniquement sur la branche main et à la demande.
+  #    Variante `optimized` : R8 et réduction de ressources activés, signée avec
+  #    la clé de debug pour rester compatible en mise à jour par-dessus l'existant.
+  apk:
+    name: Build APK (optimized)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: build
+    env:
+      # Clé de debug du poste d'origine, encodée en base64 dans un secret du
+      # dépôt. Facultative : sans elle, la CI signe avec la clé de debug Android
+      # standard, dont l'empreinte n'est pas enregistrée dans Firebase, et
+      # Google Sign-In répond « No credentials available ».
+      DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+      # Mots de passe de la clé. Facultatifs : sans eux, la convention "android"
+      # s'applique. À renseigner si la clé du poste utilise autre chose, ce qui
+      # est fréquent quand le mot de passe de clé diffère de celui du keystore.
+      STOREPASSWORD: ${{ secrets.DEBUG_KEYSTORE_STOREPASSWORD }}
+      KEYPASSWORD: ${{ secrets.DEBUG_KEYSTORE_KEYPASSWORD }}
+      KEYALIAS: ${{ secrets.DEBUG_KEYSTORE_ALIAS }}
+    # Produit à chaque push sur main ou sur une branche de travail (arena/**),
+    # et à la demande. Sans ça, seuls les runs sur main livraient un APK.
+    permissions:
+      contents: write
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/arena/')))
+    steps:
+      - name: Checkout (avec sous-modules)
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: false
+
+      # R8 sur Compose + Firebase + ML Kit demande beaucoup de mémoire. Le
+      # gradle.properties du dépôt est réglé pour un poste modeste (900 Mo) ;
+      # le runner peut monter à 3 Go, et R8 échoue sans ça.
+      - name: Restore debug keystore
+        if: env.DEBUG_KEYSTORE_B64 != ''
+        run: |
+          mkdir -p .signing
+          printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > .signing/debug.keystore || {
+            echo "::error::DEBUG_KEYSTORE_B64 n'est pas du base64 valide."
+            exit 1
+          }
+          # Un keystore tronqué donnerait une signature incorrecte, découverte
+          # seulement au moment de l'installation : on échoue ici, clairement.
+          STORE_PASS="${STOREPASSWORD:-android}"
+          ALIAS_NAME="${KEYALIAS:-androiddebugkey}"
+          if ! keytool -list -keystore .signing/debug.keystore -storepass "$STORE_PASS" -alias "$ALIAS_NAME" > /dev/null 2>&1; then
+            echo "::error::Keystore illisible avec ces identifiants."
+            echo "Vérifie les secrets DEBUG_KEYSTORE_STOREPASSWORD et DEBUG_KEYSTORE_ALIAS."
+            exit 1
+          fi
+          echo "Clé de debug restaurée et validée (alias $ALIAS_NAME)."
+          # L'empreinte est publique. Elle est comparée à celle de Firebase dans
+          # le résumé du run, pour voir d'un coup d'œil si la clé est la bonne.
+          echo "### Clé de signature restaurée" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore .signing/debug.keystore -storepass "$STORE_PASS" -alias "$ALIAS_NAME" \
+            | grep -Ei "^(Alias|Valid|SHA1|SHA-1|SHA256|SHA-256|Owner)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "Attendu pour Google Sign-In : 5C:AC:82:88:25:F8:0F:26:B5:92:21:F9:B8:6D:31:0E:A8:05:03:0F" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compute version
+        id: version
+        run: |
+          BASE=$(grep -oP 'val baseVersion = "\K[^"]+' app/build.gradle.kts)
+          echo "name=${BASE}-b${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Assemble optimized APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        # R8 manque de tas avec les 900 Mo de gradle.properties : on impose la
+        # mémoire en argument (GRADLE_OPTS n'atteint pas le démon lancé par
+        # setup-gradle). Le runner dispose de 16 Go.
+        run: |
+          set -o pipefail
+          gradle :app:assembleOptimized --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+            2>&1 | tee /tmp/build.log
+          EXIT=${PIPESTATUS[0]}
+          if [ "$EXIT" -ne 0 ]; then
+            # Les logs Actions ne sont pas toujours exploitables à distance :
+            # on remonte les causes probables en annotation, lisibles par API.
+            {
+              echo "## Échec de la compilation"
+              echo '```'
+              grep -iE "FAILURE|error:|keystore|signing|Caused by|Execution failed" /tmp/build.log | head -40
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < <(grep -iE "keystore|signing|Caused by:|Execution failed for|> A failure occurred|error:" /tmp/build.log | head -5)
+            exit "$EXIT"
+          fi
+
+      # L'empreinte du certificat de signature est une donnée publique : elle est
+      # lisible dans l'APK. On l'affiche pour pouvoir l'enregistrer dans Firebase
+      # (Paramètres du projet → application Android → Ajouter une empreinte).
+      - name: Print signing certificate fingerprint
+        run: |
+          APK=$(ls app/build/outputs/apk/optimized/*.apk | head -1)
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          {
+            echo "## Empreinte de l'APK signé"
+            echo ""
+            echo '```'
+            "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep -Ei "SHA-1|SHA-256|DN"
+            echo '```'
+            echo ""
+            echo "Si Google Sign-In répond « No credentials available », ajoute le"
+            echo "SHA-1 ci-dessus dans Firebase → Paramètres → application Android."
+          } >> "$GITHUB_STEP_SUMMARY"
+          SHA1=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep -i "SHA-1" | head -1 | cut -d: -f2- | xargs)
+          echo "::notice::Empreinte SHA-1 du certificat de l'APK : $SHA1"
+          echo "SHA-1 = $SHA1"
+
+      - name: Upload R8 reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: r8-reports
+          path: |
+            app/build/outputs/mapping/
+            app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Name the APK after its version
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/optimized/*.apk "dist/M3Notes-v${{ steps.version.outputs.name }}.apk"
+
+      - name: Upload APK
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
+        with:
+          name: M3Notes-v${{ steps.version.outputs.name }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish a GitHub Release for this version
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: m3notes-v${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: M3Notes v${{ steps.version.outputs.name }}
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          generate_release_notes: true
+          files: dist/*.apk
+          fail_on_unmatched_files: true

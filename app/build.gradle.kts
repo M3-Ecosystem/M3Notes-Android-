@@ -13,22 +13,42 @@ android {
         applicationId = "com.m3notes.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.5.3"
+        // Version of the app as written in the release notes. CI adds its build number, so
+        // every APK has its own increasing versionCode and a name like "0.5.3-b120".
+        val baseVersion = "0.5.3"
+        val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull()
+        versionCode = buildNumber?.let { 1000 + it } ?: 16
+        versionName = if (buildNumber != null) "$baseVersion-b$buildNumber" else baseVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // GitHub-ready: never commit the private debug keystore. If the original
     // .signing/debug.keystore is present locally, use it to keep the existing
     // update-compatible signature; otherwise fall back to Android's default debug key.
+    //
+    // Les mots de passe ne sont plus écrits en dur : une clé dont le mot de passe
+    // de clé diffère de celui du keystore aurait échoué silencieusement à la
+    // signature. Priorité :
+    //   1. -PstorePassword=… / -PkeyPassword=… (ligne de commande)
+    //   2. variables d'environnement STORE_PASSWORD / KEY_PASSWORD
+    //   3. "android", convention de la clé de debug Android
     val projectDebugKeystore = rootProject.file(".signing/debug.keystore")
+
+    fun secret(name: String, fallback: String): String {
+        val env = name.uppercase().replace('-', '_')
+        val value = (project.findProperty(name) as String?) ?: System.getenv(env)
+        val used = if (value.isNullOrBlank()) fallback else value
+        logger.lifecycle("[signing] $name <- ${if (value.isNullOrBlank()) "valeur par défaut" else "secret fourni"} (${used.length} caractères)")
+        return used
+    }
+
     signingConfigs {
         getByName("debug") {
             if (projectDebugKeystore.exists()) {
                 storeFile = projectDebugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
+                storePassword = secret("storePassword", "android")
+                keyAlias = secret("keyAlias", "androiddebugkey")
+                keyPassword = secret("keyPassword", "android")
             }
         }
     }
@@ -82,6 +102,17 @@ android {
 }
 
 dependencies {
+    // Design System M3 (sous-module). Il apporte le thème, les tokens et les
+    // composants partagés.
+    //
+    // Note Compose : le DS se construit sur compose-bom-alpha:2025.10.01, plus
+    // récent que notre BOM stable. Gradle retient la version la plus haute, donc
+    // tout le graphe Compose passera en alpha. C'est accepté ici : application
+    // personnelle, jamais publiée, et le thème ReadYou du DS s'appuie sur les
+    // API expressives expérimentales. Si une régression apparaît, forcer le
+    // stable avec enforcedPlatform("androidx.compose:compose-bom:2025.10.00").
+    implementation(project(":m3-design-system"))
+
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.17.0")

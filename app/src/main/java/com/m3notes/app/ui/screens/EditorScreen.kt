@@ -42,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,7 +56,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,14 +85,25 @@ import com.m3notes.app.core.ChecklistItem
 import com.m3notes.app.core.NoteDraft
 import com.m3notes.app.reminders.Reminders
 import com.m3notes.app.reader.CodeModeStore
+import com.m3notes.app.reader.LanguageDetector
+import com.m3notes.app.reader.NoteViewMode
+import com.m3notes.app.reader.NoteViewModeLabels
 import com.m3notes.app.reader.colorCode
 import com.m3notes.app.data.OnDeviceOcr
 import com.m3notes.app.data.FolderItem
 import com.m3notes.app.data.FolderScan
 import com.m3notes.app.video.VideoDialog
-import com.m3notes.app.video.knownVideoEmbed
-import com.m3notes.app.video.noteLinkAction
-import com.m3notes.app.video.NoteLinkAction
+import com.m3notes.app.video.LinkDecision
+import com.m3notes.app.video.LinkOutcome
+import com.m3notes.app.video.VideoHostCache
+import com.m3notes.app.video.decideLink
+import com.m3notes.app.video.rememberVerdict
+import com.m3.designsystem.components.M3Button
+import com.m3.designsystem.theme.M3Dimensions
+import com.m3.designsystem.components.M3Dialog
+import com.m3.designsystem.components.M3DropdownMenu
+import com.m3.designsystem.components.M3SelectionChip
+import com.m3.designsystem.components.M3TextField
 import com.m3notes.app.ui.AppViewModel
 import com.m3notes.app.ui.components.AppIcons
 import com.m3notes.app.ui.components.GlassDialog
@@ -100,10 +111,11 @@ import com.m3notes.app.ui.components.GlassScaffold
 import com.m3notes.app.ui.components.MarkdownText
 import com.m3notes.app.ui.components.VoiceNoteDialog
 import com.m3notes.app.ui.components.glass
+import com.m3notes.app.ui.components.glassBarColors
 import com.m3notes.app.ui.components.rememberGlassState
-import com.m3notes.app.ui.theme.noteColor
+import com.m3notes.app.ui.theme.noteContainer
 import com.m3notes.app.ui.theme.noteColorName
-import com.m3notes.app.ui.theme.noteEditorColor
+import com.m3notes.app.ui.theme.noteEditorContainer
 import com.m3notes.app.ui.theme.noteInk
 import com.m3notes.app.ui.theme.notePalette
 import kotlinx.coroutines.launch
@@ -139,11 +151,24 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     val keyboard = LocalSoftwareKeyboardController.current
     val haze = rememberGlassState()
     val modeStore = remember(activity) { CodeModeStore(activity.applicationContext) }
-    var codeMode by remember(currentId, state.user?.uid, vault) {
-        mutableStateOf(state.user?.uid?.takeIf { currentId != "new" }?.let { modeStore.get(it, currentId, vault) })
+    // Vue de lecture : automatique par défaut, surchargeable par note.
+    var viewMode by remember(currentId, state.user?.uid, vault) {
+        mutableStateOf(
+            state.user?.uid?.takeIf { currentId != "new" }?.let { modeStore.get(it, currentId, vault) }
+                ?: NoteViewMode.Auto
+        )
     }
     val readingScale = when (state.readingSize) { "small" -> 0.875f; "large" -> 1.25f; else -> 1f }
-    val pageColor = noteEditorColor(draft.color, state.dark)
+    // Une seule analyse par contenu : le menu et la vue lisent le même résultat.
+    // `remember(content)` évite de relancer les expressions régulières à chaque
+    // frappe, tout en se recalculant quand le texte change.
+    val detected = remember(draft.content) { LanguageDetector.detect(draft.content) }
+    // L'AMOLED change la clarté du fond, donc la couleur de la page d'édition.
+    val pageColor = noteEditorContainer(draft.color, state.dark, state.appearance.amoled)
+    // Capturé hors du défilement : l'intérieur d'un LazyColumn ne doit pas
+    // observer d'état, sinon chaque frappe recompose toutes les lignes.
+    val noteDark = state.dark
+    val noteAmoled = state.appearance.amoled
     val ink = noteInk(draft.color, state.dark)
     // Restore theme-wide bar contrast when the editor leaves the composition.
     DisposableEffect(activity, state.dark) {
@@ -202,33 +227,44 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             TextButton(onClick = { reminderDialog = false }) { Text("Fermer") }
         } })
     var videoUrl by remember(currentId, vault) { mutableStateOf<String?>(null) }
-    var linkChoice by remember(currentId, vault) { mutableStateOf<String?>(null) }
+    // « Recherche… » discret : la détection dure au plus trois secondes.
+    var searching by remember { mutableStateOf(false) }
+    val hostCache = remember(activity) { VideoHostCache(activity.applicationContext) }
+    val scopeForLinks = rememberCoroutineScope()
     fun openLinkExternal(link: String) {
         runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
             .onFailure { Toast.makeText(activity, "Impossible d’ouvrir ce lien", Toast.LENGTH_LONG).show() }
     }
+    /**
+     * Appui sur un lien : lecture directe si c'est une vidéo, ouverture de la page
+     * sinon. Aucune carte intermédiaire.
+     *
+     * Dans le coffre, aucun site n'est contacté : le lien s'ouvre tel quel dans le
+     * navigateur, sauf lecteur connu dont l'URL est calculée hors ligne.
+     */
     fun onNoteLink(link: String) {
-        when (noteLinkAction(link, vault)) {
-            NoteLinkAction.PLAYER -> videoUrl = link
-            NoteLinkAction.CHOOSE -> linkChoice = link
-            NoteLinkAction.EXTERNAL -> openLinkExternal(link)
+        when (val decision = decideLink(link, if (vault) null else hostCache)) {
+            is LinkDecision.Instant -> videoUrl = link
+            is LinkDecision.CachedVideo -> videoUrl = decision.source
+            LinkDecision.OpenPage -> openLinkExternal(link)
+            LinkDecision.Probe -> {
+                if (vault) { openLinkExternal(link); return }
+                searching = true
+                scopeForLinks.launch {
+                    val outcome = rememberVerdict(link, hostCache)
+                    searching = false
+                    when (outcome) {
+                        is LinkOutcome.Player -> videoUrl = link
+                        LinkOutcome.Plain -> openLinkExternal(link)
+                    }
+                }
+            }
         }
-    }
-    linkChoice?.let { link ->
-        val known = knownVideoEmbed(link) != null
-        if (!vault || state.vaultKey != null) AlertDialog(onDismissRequest = { linkChoice = null },
-            title = { Text(if (known) "Ouvrir la vidéo du coffre ?" else "Ouvrir ce lien") },
-            text = { Text(if (vault) "Le site peut recevoir ton adresse IP et le lien choisi. Les autres informations de la note ne sont pas envoyées par le lecteur." else "Tu peux ouvrir le lien normalement ou chercher un lecteur vidéo compatible.") },
-            confirmButton = { TextButton(onClick = { linkChoice = null; videoUrl = link }) { Text(if (known) "Charger la vidéo" else "Chercher vidéo") } },
-            dismissButton = { Row {
-                TextButton(onClick = { linkChoice = null; openLinkExternal(link) }) { Text("Ouvrir ailleurs") }
-                TextButton(onClick = { linkChoice = null }) { Text("Annuler") }
-            } })
     }
     videoUrl?.let { selected ->
         if (!vault || state.vaultKey != null) VideoDialog(activity, draft.content, vault, initialUrl = selected, autoResolve = true) { videoUrl = null }
     }
-    LaunchedEffect(state.vaultKey, state.user?.uid) { if (vault && state.vaultKey == null) { videoUrl = null; linkChoice = null } }
+    LaunchedEffect(state.vaultKey, state.user?.uid) { if (vault && state.vaultKey == null) { videoUrl = null; searching = false } }
     var showVoice by remember { mutableStateOf(false) }
     var playback by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
     var playingId by remember { mutableStateOf<String?>(null) }
@@ -388,7 +424,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     }
 
     if (vault && state.vaultKey == null) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(AppIcons.LockKeyhole, null, Modifier.size(48.dp))
             Spacer(Modifier.height(12.dp)); Text("Coffre verrouillé")
             TextButton(onClick = onBack) { Text("Retour") }
@@ -397,7 +433,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     }
 
     if (!draftChecked) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Chargement du brouillon…")
         }
         return
@@ -418,12 +454,24 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
         containerColor = pageColor,
         topBar = {
             TopAppBar(
-                modifier = Modifier.glass(haze, pageColor, if (vault) 16.dp else 14.dp),
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = ink, navigationIconContentColor = ink, actionIconContentColor = ink),
+                modifier = Modifier.glass(haze, pageColor),
+                colors = glassBarColors(ink),
                 title = {
                     Column {
                         Text(if (vault) "Note du coffre" else "Note", fontSize = 12.sp, color = ink.copy(alpha = .65f))
-                        Text(status, fontSize = 12.sp, color = if (saveError != null) MaterialTheme.colorScheme.error else ink.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (searching) {
+                            // Indicateur discret pendant la détection d'un lecteur (≤ 3 s).
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = ink.copy(alpha = .75f)
+                                )
+                                Text("Recherche…", fontSize = 12.sp, color = ink.copy(alpha = .75f))
+                            }
+                        } else {
+                            Text(status, fontSize = 12.sp, color = if (saveError != null) MaterialTheme.colorScheme.error else ink.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 },
                 navigationIcon = { IconButton(onClick = ::leave) { Icon(AppIcons.ArrowLeft, "Retour") } },
@@ -431,17 +479,49 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     if (editing) IconButton(enabled = !saving, onClick = { persist { keyboard?.hide(); editing = false } }) { Icon(AppIcons.Check, "Enregistrer et lire") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(AppIcons.MoreVert, "Menu") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(12.dp)) {
+                        M3DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (!editing) {
                                 if (currentId != "new") {
-                                    DropdownMenuItem(text = { Text("Lecture Markdown" + if (codeMode == null) " ✓" else "") }, onClick = {
-                                        state.user?.uid?.let { modeStore.put(it, currentId, vault, null) }; codeMode = null; menu = false
-                                    })
-                                    listOf("code" to "Code générique", "kt" to "Code Kotlin", "html" to "Code HTML", "py" to "Code Python", "js" to "Code JavaScript", "ts" to "Code TypeScript", "java" to "Code Java", "json" to "Code JSON", "css" to "Code CSS", "xml" to "Code XML", "sql" to "Code SQL", "sh" to "Code Shell").forEach { (value, label) ->
-                                        DropdownMenuItem(text = { Text(label + if (codeMode == value) " ✓" else "") }, onClick = {
-                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, value) }; codeMode = value; menu = false
-                                        })
+                                    // Une seule entrée là où il en fallait treize : le
+                                    // langage est reconnu d'après le contenu. Le libellé
+                                    // annonce ce qui a été reconnu, pour que le rendu ne
+                                    // soit pas une surprise.
+                                    val autoLabel = when {
+                                        detected != null -> "Lecture automatique · ${detected.label}"
+                                        else -> "Lecture automatique · Markdown"
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text(autoLabel + if (viewMode == NoteViewMode.Auto) " ✓" else "") },
+                                        onClick = {
+                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, NoteViewMode.Auto) }
+                                            viewMode = NoteViewMode.Auto; menu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Forcer Markdown" + if (viewMode == NoteViewMode.Markdown) " ✓" else "") },
+                                        onClick = {
+                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, NoteViewMode.Markdown) }
+                                            viewMode = NoteViewMode.Markdown; menu = false
+                                        }
+                                    )
+                                    // « Forcer le code » n'a de sens que si un langage a
+                                    // été reconnu ; sinon on propose le générique.
+                                    val forcedIsCode = (viewMode as? NoteViewMode.Code)?.id ?: detected?.id
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Forcer le code" +
+                                                    if (forcedIsCode != null) " · ${NoteViewModeLabels.label(forcedIsCode)}" else " · générique" +
+                                                    if (viewMode is NoteViewMode.Code) " ✓" else ""
+                                            )
+                                        },
+                                        onClick = {
+                                            val id = forcedIsCode ?: "code"
+                                            val mode = NoteViewMode.Code(id, NoteViewModeLabels.label(id))
+                                            state.user?.uid?.let { modeStore.put(it, currentId, vault, mode) }
+                                            viewMode = mode; menu = false
+                                        }
+                                    )
                                 }
                                 DropdownMenuItem(text = { Text("Texte : petit" + if (state.readingSize == "small") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("small") })
                                 DropdownMenuItem(text = { Text("Texte : normal" + if (state.readingSize == "normal") " ✓" else "") }, onClick = { menu = false; vm.setReadingSize("normal") })
@@ -487,7 +567,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             )
         },
         bottomBar = {
-            Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth().glass(haze, pageColor, if (vault) 16.dp else 14.dp).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+            Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth().glass(haze, pageColor).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                 if (editing) {
                     Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!vault) {
@@ -505,8 +585,22 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                         }
                         IconButton(onClick = ::share) { Icon(AppIcons.Share, "Partager", tint = ink) }
                         Spacer(Modifier.weight(1f))
-                        Button(onClick = { editing = true }, shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = pageColor)) {
-                            Icon(AppIcons.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Modifier")
+                        // Le bouton suit les formes du thème actif (16 dp en M3 Original,
+                        // extraLarge en ReadYou) au lieu d'un rayon fixe.
+                        Surface(
+                            onClick = { editing = true },
+                            shape = MaterialTheme.shapes.large,
+                            color = ink,
+                            contentColor = pageColor
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(AppIcons.Edit, null, Modifier.size(18.dp))
+                                Text("Modifier", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -568,9 +662,18 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                     decorationBox = { inner -> Box { if (draft.content.isEmpty()) Text("Note", color = ink.copy(alpha = .38f)); inner() } }
                 )
             } else {
-                if (codeMode != null) {
-                    val code = remember(draft.content, state.dark, codeMode) { colorCode(draft.content, state.dark, codeMode ?: "code") }
-                    Text("Code · ${codeMode.orEmpty().uppercase()}", color = ink.copy(alpha = .65f), fontSize = 12.sp)
+                // Langage effectif : la surcharge de l'utilisateur l'emporte,
+                // sinon la détection (qui peut ne rien trouver).
+                val codeLanguage = when (val mode = viewMode) {
+                    is NoteViewMode.Code -> mode.id
+                    NoteViewMode.Markdown -> null
+                    NoteViewMode.Auto -> detected?.id
+                }
+                if (codeLanguage != null) {
+                    val code = remember(draft.content, state.dark, codeLanguage) { colorCode(draft.content, state.dark, codeLanguage) }
+                    val label = NoteViewModeLabels.label(codeLanguage)
+                    val auto = if (viewMode == NoteViewMode.Auto) " · automatique" else ""
+                    Text("Code · $label$auto", color = ink.copy(alpha = .65f), fontSize = 12.sp)
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                         Text(code, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = ink,
                             fontSize = MaterialTheme.typography.bodyLarge.fontSize * readingScale, softWrap = false)
@@ -657,7 +760,7 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 notePalette.forEach { color ->
                     Box(Modifier.size(40.dp).clip(CircleShape).clickable { draft = draft.copy(color = color) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteColor(color, state.dark)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(noteContainer(color, noteDark, noteAmoled)).border(if (draft.color == color) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape))
                     }
                 }
             }
@@ -665,22 +768,25 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
             Text("Labels", style = MaterialTheme.typography.labelLarge)
             if (draft.labels.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 draft.labels.forEach { label ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.clickable { draft = draft.copy(labels = draft.labels - label) }) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(label, fontSize = 13.sp); Icon(AppIcons.X, "Retirer $label", Modifier.size(14.dp))
-                        }
-                    }
+                    // Le chip du DS remplace la surface bricolée : taper retire le label.
+                    M3SelectionChip(
+                        label = label,
+                        selected = true,
+                        onClick = { draft = draft.copy(labels = draft.labels - label) }
+                    )
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(newLabel, { newLabel = it }, singleLine = true, placeholder = { Text("Nouveau label") }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f))
+                Box(Modifier.weight(1f)) {
+                    M3TextField(value = newLabel, onValueChange = { newLabel = it }, label = "Nouveau label")
+                }
                 IconButton(enabled = newLabel.isNotBlank(), onClick = ::addLabel) { Icon(AppIcons.Add, "Ajouter le label") }
             }
             val suggestions = state.notes.filter { !it.isVault }.flatMap { it.labels }.distinct().filter { it !in draft.labels && it.contains(newLabel, ignoreCase = true) }.take(6)
             if (suggestions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 suggestions.forEach { label -> TextButton(onClick = { draft = draft.copy(labels = (draft.labels + label).distinct()); newLabel = "" }) { Text(label) } }
             }
-            Button(onClick = { optionsSheet = false }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Terminé") }
+            M3Button(text = "Terminé", onClick = { optionsSheet = false }, modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -698,7 +804,10 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                             Text(version.title.ifBlank { "Sans titre" }, fontWeight = FontWeight.SemiBold)
                             Text(version.savedAt?.let { SimpleDateFormat("d MMM yyyy HH:mm", Locale.FRANCE).format(Date(it)) } ?: "Date inconnue", style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { vm.restoreHistory(note, version); historyDialog = false; onBack() }) { Text("Restaurer cette version") }
+                            M3Button(
+                                text = "Restaurer cette version",
+                                onClick = { vm.restoreHistory(note, version); historyDialog = false; onBack() }
+                            )
                         }
                     }
                 }
@@ -707,22 +816,39 @@ fun EditorScreen(vm: AppViewModel, activity: Activity, noteId: String, vault: Bo
     }
 
     confirmAction?.let { action ->
-        GlassDialog(haze, onDismiss = { confirmAction = null }) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(confirmTitle, style = MaterialTheme.typography.titleMedium)
-                Text(confirmMessage, style = MaterialTheme.typography.bodyMedium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { confirmAction = null }) { Text("Annuler") }
-                    Button(onClick = { confirmAction = null; action() }, shape = RoundedCornerShape(10.dp)) { Text("Confirmer") }
-                }
-            }
-        }
+        M3Dialog(
+            title = confirmTitle,
+            message = confirmMessage,
+            confirmText = "Confirmer",
+            dismissText = "Annuler",
+            onConfirm = { confirmAction = null; action() },
+            onDismiss = { confirmAction = null }
+        )
     }
 }
 
+/**
+ * Action de la barre d'outils de l'éditeur : icône au-dessus d'un libellé.
+ *
+ * La hauteur minimale vient de `M3Dimensions.buttonMinHeight` (48 dp), réhaussée
+ * à 56 dp pour loger l'icône et l'étiquette sans rogner.
+ */
 @Composable
-private fun EditorTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.height(56.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) {
+private fun EditorTool(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val minHeight = maxOf(M3Dimensions.buttonMinHeight, 56.dp)
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = minHeight),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) tint else tint.copy(alpha = .35f))
             Text(label, fontSize = 10.sp, color = if (enabled) tint else tint.copy(alpha = .35f), maxLines = 1)

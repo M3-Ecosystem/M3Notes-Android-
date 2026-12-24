@@ -3,8 +3,9 @@ package com.m3notes.app.reader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
-internal enum class TextKind { MARKDOWN, CODE, PLAIN }
-internal object TextFiles {
+/** Nature d'un fichier texte. Public : l'éditeur s'en sert pour choisir sa vue. */
+enum class TextKind { MARKDOWN, CODE, PLAIN }
+object TextFiles {
     const val MAX_NOTE_BYTES = 256 * 1024
     const val MAX_READER_BYTES = 2 * 1024 * 1024
     const val PAGE_CHARS = 32 * 1024
