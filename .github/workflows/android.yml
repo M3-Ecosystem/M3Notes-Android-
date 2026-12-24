@@ -1,8 +1,7 @@
 name: Android build
 
-# M3Notes n'a aucune release : la CI sert uniquement de garde-fou de compilation
-# et de tests, puisque le poste de développement ne peut pas toujours construire
-# l'APK (SDK absent, mémoire limitée).
+# La CI compile, teste, puis publie chaque APK dans une release numérotée
+# (M3Notes-v<version>-b<build>.apk), signé avec la clé du poste d'origine.
 on:
   push:
     branches:
@@ -148,6 +147,8 @@ jobs:
       KEYALIAS: ${{ secrets.DEBUG_KEYSTORE_ALIAS }}
     # Produit à chaque push sur main ou sur une branche de travail (arena/**),
     # et à la demande. Sans ça, seuls les runs sur main livraient un APK.
+    permissions:
+      contents: write
     if: |
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/arena/')))
@@ -205,7 +206,15 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "Attendu pour Google Sign-In : 5C:AC:82:88:25:F8:0F:26:B5:92:21:F9:B8:6D:31:0E:A8:05:03:0F" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Compute version
+        id: version
+        run: |
+          BASE=$(grep -oP 'val baseVersion = "\K[^"]+' app/build.gradle.kts)
+          echo "name=${BASE}-b${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
       - name: Assemble optimized APK
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         # R8 manque de tas avec les 900 Mo de gradle.properties : on impose la
         # mémoire en argument (GRADLE_OPTS n'atteint pas le démon lancé par
         # setup-gradle). Le runner dispose de 16 Go.
@@ -262,10 +271,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Name the APK after its version
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/optimized/*.apk "dist/M3Notes-v${{ steps.version.outputs.name }}.apk"
+
       - name: Upload APK
+        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
-          name: m3notes-optimized-apk
-          path: app/build/outputs/apk/optimized/*.apk
+          name: M3Notes-v${{ steps.version.outputs.name }}
+          path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish a GitHub Release for this version
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: m3notes-v${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: M3Notes v${{ steps.version.outputs.name }}
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          generate_release_notes: true
+          files: dist/*.apk
+          fail_on_unmatched_files: true

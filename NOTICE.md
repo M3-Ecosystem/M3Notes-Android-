@@ -1,9 +1,8 @@
 # Avis de licence — M3Notes Android
 
-M3Notes Android est un projet **personnel, non distribué** : aucune version n'est
-publiée sur le Play Store, sur F-Droid ou ailleurs, et aucun APK n'est diffusé.
-Ce fichier existe pour l'exactitude des attributions, pas pour satisfaire une
-obligation de distribution.
+M3Notes Android est un projet **personnel**. Il n'est publié ni sur le Play Store
+ni sur F-Droid. Ses APK sont publiés dans les releases GitHub de ce dépôt, avec le
+code source correspondant, sous licence GPL-3.0.
 
 ## Licence du projet
 

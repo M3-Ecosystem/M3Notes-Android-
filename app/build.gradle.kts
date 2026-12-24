@@ -13,8 +13,12 @@ android {
         applicationId = "com.m3notes.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.5.3"
+        // Version of the app as written in the release notes. CI adds its build number, so
+        // every APK has its own increasing versionCode and a name like "0.5.3-b120".
+        val baseVersion = "0.5.3"
+        val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull()
+        versionCode = buildNumber?.let { 1000 + it } ?: 16
+        versionName = if (buildNumber != null) "$baseVersion-b$buildNumber" else baseVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
